@@ -3,7 +3,7 @@
  * @Author       : jiaopengzi
  * @Blog         : https://jiaopengzi.com
  * @Copyright    : Copyright (c) 2025 by jiaopengzi, All Rights Reserved. 
- * @Description  : preview 样式, 有序列表使用原生编号
+ * @Description  : preview 样式, 有序列表使用原生编号, 表格和代码块支持调节高度
  */
 
 // 段落无首行缩进, 顶层列表默认无缩进仅嵌套列表缩进 (bugfix 260918-01);
@@ -40,6 +40,22 @@
     color: var(--jpz-color-primary);
     // background-color: var(--jpz-bg-color);
     height: var(--jpz-codemirror-height, 100%);
+
+    // 编辑器内展开内容块后, 只隐藏预览外层的竖直轨道绘制, 保留滚动和原有宽度.
+    .md-preview &:has([data-preview-resize-expanded]) {
+        &::-webkit-scrollbar-thumb:vertical,
+        &::-webkit-scrollbar-track:vertical {
+            background-color: transparent;
+        }
+
+        @supports not selector(::-webkit-scrollbar-thumb) {
+            scrollbar-color: transparent transparent;
+
+            > * {
+                scrollbar-color: auto;
+            }
+        }
+    }
 
     // 标题间距遵循亲密性原则: 上边距大于下边距, 让标题在视觉上归属于其引导的内容
     // margin-top 按层级 2em -> 1.25em 递减 (步长 0.25em), top:bottom 统一约 2.5:1, 形成可预测的垂直节奏
@@ -476,6 +492,110 @@
         // 为表格的奇数行设置背景颜色
         table tr:nth-child(2n + 1) {
             background-color: var(--jpz-table-n2-1-bg-color);
+        }
+    }
+
+    // 原生 pre > code 与 Markdown 生成的代码块使用相同的默认高度上限.
+    pre:not(.pre-code):has(> code) {
+        max-height: 400px;
+        overflow: auto;
+    }
+
+    :is(.jpz-marked-table-container, pre) {
+        &[data-preview-resized] {
+            // 仅在用户调节后覆盖预览自定义 CSS 中的默认高度上限.
+            max-height: var(--jpz-preview-block-max-height) !important;
+        }
+
+        &:hover + [data-preview-resize-anchor] [data-preview-resize-glyph] {
+            opacity: 1;
+        }
+    }
+
+    [data-preview-resize-anchor] {
+        position: relative;
+        display: block;
+        height: 0;
+    }
+
+    [data-preview-resize-handle] {
+        position: absolute;
+        z-index: 1;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: ns-resize;
+        touch-action: none;
+        user-select: none;
+
+        &:is([data-preview-resize-overflow], [data-preview-resize-dragging], :hover, :focus-visible) > [data-preview-resize-glyph] {
+            opacity: 1;
+        }
+    }
+
+    // 斜纹由浏览器按 textarea 的原生规则绘制. 拖拽、键盘操作仍由按钮接收.
+    [data-preview-resize-glyph] {
+        position: absolute;
+        right: var(--jpz-preview-resize-glyph-right, 0px);
+        bottom: var(--jpz-preview-resize-glyph-bottom, 0px);
+        width: 15px;
+        height: 15px;
+        overflow: hidden;
+        resize: vertical;
+        opacity: 0;
+        pointer-events: none;
+
+        @supports not (resize: vertical) {
+            background: linear-gradient(135deg, transparent 59%, var(--jpz-text-color-secondary) 59% 64%, transparent 64% 77%, var(--jpz-text-color-secondary) 77% 82%, transparent 82%);
+        }
+    }
+
+    @supports selector(::-webkit-scrollbar-track) {
+        // 单轴滚动条在末端让出一个与轨道等宽的拐角. 双轴时复用浏览器已有的拐角.
+        :is(.jpz-marked-table-container, pre):has(+ [data-preview-resize-anchor="vertical"])::-webkit-scrollbar-track:vertical {
+            margin-bottom: var(--jpz-preview-resize-track-end);
+        }
+
+        :is(.jpz-marked-table-container, pre):has(+ [data-preview-resize-anchor="horizontal"])::-webkit-scrollbar-track:horizontal {
+            margin-right: var(--jpz-preview-resize-track-end);
+        }
+
+        [data-preview-resize-handle][data-preview-resize-overflow="corner"] {
+            --jpz-preview-resize-glyph-right: calc(0px - var(--jpz-preview-resize-scrollbar-right));
+            --jpz-preview-resize-glyph-bottom: calc(0px - var(--jpz-preview-resize-scrollbar-bottom));
+
+            // 拐角内仅保留透明热区, 原生滑块所在的轨道仍可独立操作.
+            &::after {
+                position: absolute;
+                right: var(--jpz-preview-resize-glyph-right);
+                bottom: var(--jpz-preview-resize-glyph-bottom);
+                width: var(--jpz-preview-resize-corner-width);
+                height: var(--jpz-preview-resize-corner-height);
+                content: "";
+            }
+
+            > [data-preview-resize-glyph] {
+                --jpz-preview-resize-glyph-scrollbar: min(var(--jpz-textarea-scrollbar-size), var(--jpz-preview-resize-corner-width), var(--jpz-preview-resize-corner-height));
+                overflow-y: scroll;
+                color-scheme: light;
+
+                &::-webkit-scrollbar {
+                    width: var(--jpz-preview-resize-glyph-scrollbar);
+                    height: var(--jpz-preview-resize-glyph-scrollbar);
+                }
+
+                &::-webkit-scrollbar-thumb,
+                &::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+
+                &::-webkit-scrollbar-corner {
+                    background: #fff;
+                }
+            }
         }
     }
 

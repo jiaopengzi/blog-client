@@ -65,6 +65,7 @@ html {
     // mark 标记默认颜色
     --jpz-mark-bg-color: #fff3b0;
     --jpz-mark-color: #1e2858;
+    --jpz-textarea-scrollbar-size: 6px;
 
     @include respond-to("pc") {
         --scrollbar-y-width: #{pc.$scrollbar-y-width};
@@ -104,8 +105,8 @@ html {
 
     // 原生文本域沿用全局滚动条规则, 参数取自 Element Plus 文档示例.
     :where(textarea) {
-        --scrollbar-y-width: 6px;
-        --scrollbar-x-height: 6px;
+        --scrollbar-y-width: var(--jpz-textarea-scrollbar-size);
+        --scrollbar-x-height: var(--jpz-textarea-scrollbar-size);
         --scrollbar-thumb-radius: 10px;
         --scrollbar-track-radius: 10px;
         --scrollbar-thumb-bg: rgba(0, 0, 0, 0.2);

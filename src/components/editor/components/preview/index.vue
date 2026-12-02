@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 预览组件
+ * Description : 预览组件, 支持拖拽调整表格和代码块高度
 -->
 
 <!--
@@ -36,7 +36,7 @@
     >
         <template v-for="(item, index) in contentParts" :key="index">
             <!-- preview-html-part: 文章自有 html 片段容器标记, 目录标题收集以此为边界 (bugfix 260925-03) -->
-            <div v-if="item.type === 'html'" class="preview-html-part" v-stable-html="item.content"></div>
+            <div v-if="item.type === 'html'" class="preview-html-part" v-stable-html="item.content" v-resize-preview-blocks="item.content"></div>
 
             <!-- 视频播放器（ClientOnly：HLS 播放器仅客户端） -->
             <ClientOnly v-else-if="item.type === Names.VideoPlayer">
@@ -134,6 +134,7 @@
         class="preview-html-part"
         data-preview="wechat"
         v-stable-html="wechatHtml"
+        v-resize-preview-blocks="isShowPreviewWechat ? wechatHtml : null"
         :style="isShowPreviewWechat ? {} : { position: 'absolute', left: '-99999px', top: '0', width: '100%', pointerEvents: 'none', overflow: 'hidden' }"
         @click="handleDelegateClick"
         @mouseenter="onMouseEnter"
@@ -177,6 +178,7 @@ import { myScrollTo } from "@/utils/scrollTo"
 
 import { CommandsKey } from "../../command"
 import { copyWithCustomStyle, htmlHandleWeChat, prepareCopyWithCustomStyle, scaleDisplayKatexByFontSize, writePreparedHtmlToClipboard } from "../../utils"
+import { vResizePreviewBlocks } from "../../utils/previewResize"
 import type { HeadingObject, PreparedCopyCache, PreviewProps } from "./types"
 
 defineOptions({ name: "HtmlPreview" })

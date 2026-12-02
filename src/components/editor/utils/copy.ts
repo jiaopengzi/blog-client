@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 复制流水线与 KaTeX/mermaid 图片捕获
+ * Description : 复制流水线与 KaTeX/mermaid 图片捕获, 排除预览高度调节控件
  */
 
 import { snapdom } from "@zumer/snapdom"
@@ -17,6 +17,7 @@ import { htmlTagReplace } from "@/utils/tagReplace"
 import { MERMAID_CAPTURE_PADDING, MERMAID_CONTAINER_SELECTOR, MERMAID_SOURCE_CLASS, MERMAID_SVG_CLASS } from "@/pkg/mermaid"
 
 import { applyInlineStylesInBatches, getCssStyleRules, getSortedStyleSheets } from "./css-inline"
+import { removePreviewResizeControls } from "./previewResize"
 import type { KatexCaptureContext, KatexImageCacheEntry, MermaidCaptureContext, MermaidImageCacheEntry } from "../types"
 
 const WECHAT_LIST_PADDING_LEFT_CLASS = "list-paddingleft-1"
@@ -684,6 +685,8 @@ export async function prepareCopyWithCustomStyle(element: HTMLElement): Promise<
     // 为复制目标和样式读取源各保留一份稳定快照, 避免编辑中的实时 DOM 在分批处理期间继续变化.
     const clonedElement = element.cloneNode(true) as HTMLElement
     const styleSourceElement = element.cloneNode(true) as HTMLElement
+    removePreviewResizeControls(clonedElement)
+    removePreviewResizeControls(styleSourceElement)
 
     // clonedElement 用于生成最终复制 HTML, styleSourceElement 仅用于在离屏环境中读取稳定的计算样式.
     const container = createDetachedCopyContainer(clonedElement)

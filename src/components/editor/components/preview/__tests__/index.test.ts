@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 预览组件测试 (bugfix 260925-03: 目录标题域按文章 html 片段收集 + 观察器入场去重/离场保留 best-match)
+ * Description : 预览组件测试, 覆盖目录标题观察与表格、代码块高度手柄的挂载范围
  */
 
 import { mount, type VueWrapper } from "@vue/test-utils"
@@ -214,4 +214,37 @@ describe("HtmlPreview 目录标题域 (bugfix 260925-03)", () => {
         fireIntersection(observerA, targetA, true, 0)
         expect(lastHeadingShowCurrent(wrapper)).toBe(0)
     })
+})
+
+it("表格和代码块的高度手柄只挂载在当前可见预览", async () => {
+    const wrapper = mountPreview({
+        html: [
+            '<div class="jpz-marked-table-container"><table><tbody><tr><td>表格内容</td></tr></tbody></table></div>',
+            '<section class="pre-code-container"><button type="button" class="copy-button">TEXT</button><pre class="pre-code"><code>代码</code></pre></section>',
+            '<pre><code>原生代码块</code></pre><p><code>行内代码</code></p><pre class="jpz-mermaid-source">graph TD</pre>',
+        ].join(""),
+        isEnableCopyCache: true,
+    })
+    const tableHandle = 'button[aria-label="调整表格高度"]'
+    const codeHandle = 'button[aria-label="调整代码块高度"]'
+    const anchor = "[data-preview-resize-anchor]"
+    const countHandles = (preview: string) => wrapper.findAll(`${preview} ${tableHandle}, ${preview} ${codeHandle}`).length
+
+    try {
+        expect(wrapper.find(`#preview .jpz-marked-table-container + ${anchor} > ${tableHandle}`).exists()).toBe(true)
+        expect(wrapper.find(`#preview .copy-button + pre + ${anchor} > ${codeHandle}`).exists()).toBe(true)
+        expect(countHandles("#preview")).toBe(3)
+        expect(wrapper.get("#preview-copy table").text()).toBe("表格内容")
+        expect(countHandles("#preview-copy")).toBe(0)
+
+        await wrapper.setProps({ isShowPreviewWechat: true })
+        expect(countHandles("#preview-copy")).toBe(3)
+
+        await wrapper.setProps({ isShowPreviewWechat: false })
+        expect(countHandles("#preview")).toBe(3)
+        expect(countHandles("#preview-copy")).toBe(0)
+        expect(wrapper.find(`#preview-copy ${anchor}`).exists()).toBe(false)
+    } finally {
+        wrapper.unmount()
+    }
 })
