@@ -1,138 +1,110 @@
 #!/bin/bash
-# FilePath    : go-utils\.gitalias\savetag.sh
+# FilePath    : blog-client\.gitalias\savetag.sh
 # Author      : jiaopengzi
 # Blog        : https://jiaopengzi.com
 # Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
-# Description : 不保护 main 分支场景，直接在 main 上打 Tag 并推送到双仓库，根据 CHANGELOG.md 提交变更并打 Git 标签; 提交前将 CHANGELOG 版本号同步写入 public/VERSION (260916-05 方案A)
+# Description : 根据已提交的 CHANGELOG.md 为当前提交创建并推送 Git 标签.
 
-# 设置 Git 别名命令:
-# 在 .git/config 文件中添加以下内容：
-# [alias]
-#     savetag = "!bash ./.gitalias/savetag.sh"
-# 运行命令: git savetag
+# 用法: git savetag [--dry-run]. 请先自行提交发布资料.
+# 配置: git config --local alias.savetag '!bash ./.gitalias/savetag.sh'.
+# 从当前提交读取版本, 只创建并推送该版本的注释标签.
 
+set -euo pipefail
 
-set -e
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
-
-# 参数校验
-if [ $# -gt 0 ]; then
-    echo -e "${RED}❌ 错误: 此命令无需手动传入版本号。${NC}"
-    echo -e "${YELLOW}   只需运行: git savetag${NC}"
+# 输出错误并以非零退出. 参数为错误说明, 不含远端地址或传输凭据.
+fail() {
+    printf '错误: %s\n' "$*" >&2
     exit 1
+}
+
+# 核验目标提交和发布文件. HEAD 变化或发布文件存在未提交修改时退出.
+assert_baseline() {
+    local current_head
+    current_head=$(git rev-parse --verify 'HEAD^{commit}') || fail '无法读取当前 HEAD.'
+    [[ "$current_head" == "$HEAD_COMMIT" ]] || fail 'HEAD 已变化, 请重新核验版本.'
+    [[ "$(git symbolic-ref --quiet HEAD)" == refs/heads/main ]] ||
+        fail '请先将发布提交纳入 main, 再从 main 运行 git savetag.'
+    if ! git --no-optional-locks diff --quiet --no-ext-diff --cached "$HEAD_COMMIT" -- "${RELEASE_FILES[@]}" ||
+        ! git --no-optional-locks diff --quiet --no-ext-diff -- "${RELEASE_FILES[@]}"; then
+        fail "请先提交发布文件: ${RELEASE_FILES[*]}."
+    fi
+}
+
+# 检查指定远端的每个实际推送地址. 已有同名标签或查询失败时退出.
+assert_remote_tag_absent() {
+    local remote=$1 push_urls push_url code
+
+    push_urls=$(git remote get-url --push --all "$remote" 2>/dev/null) ||
+        fail "无法读取 $remote 的推送地址."
+    [[ -n "$push_urls" ]] || fail "$remote 缺少推送地址."
+    while IFS= read -r push_url; do
+        if git ls-remote --exit-code --refs -- "$push_url" "$TAG_REF" >/dev/null 2>&1; then
+            fail "$remote 的推送目标已存在标签 $VERSION."
+        else
+            code=$?
+            ((code == 2)) || fail "无法核验 $remote 的标签 (Git 退出码 $code)."
+        fi
+    done <<< "$push_urls"
+}
+
+if (($# > 1)) || { (($# == 1)) && [[ "$1" != --dry-run ]]; }; then
+    fail '用法: git savetag [--dry-run].'
 fi
 
-# 检查 CHANGELOG.md
-if [ ! -f "CHANGELOG.md" ]; then
-    echo -e "${RED}❌ 错误: 找不到 CHANGELOG.md 文件${NC}"
-    exit 1
-fi
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+cd -- "$SCRIPT_DIR/.."
+GIT_ROOT=$(git rev-parse --show-toplevel) || fail '无法定位 Git 仓库.'
+[[ "$(cd -- "$GIT_ROOT" && pwd -P)" == "$(pwd -P)" ]] || fail '脚本必须位于仓库的 .gitalias 目录.'
 
-# 提取版本号
-VERSION=$(sed -n 's/^## \[\([^]]*\)\].*/\1/p' CHANGELOG.md | head -n 1)
-if [ -z "$VERSION" ]; then
-    echo -e "${RED}❌ 错误: 无法从 CHANGELOG.md 中提取版本号。${NC}"
-    exit 1
-fi
+RELEASE_FILES=(CHANGELOG.md)
+REMOTES=(origin gitlab)
+HEAD_COMMIT=$(git rev-parse --verify 'HEAD^{commit}') || fail '无法读取当前 HEAD.'
+assert_baseline
 
-# 验证版本号格式
-# 参考: https://semver.org/lang/zh-CN/ 要求示例 v1.2.3
-# 判断版本号是否符合语义化版本规范并且必须以小写 v 开头 (使用 POSIX ERE via grep -E)
+# 从目标提交读取 CHANGELOG 的首个版本标题, 保留现有的小写 v 和 SemVer 规则.
+VERSION=$(git show "$HEAD_COMMIT:CHANGELOG.md" 2>/dev/null | sed -n 's/^## \[\([^]]*\)\].*/\1/p') ||
+    fail '无法读取当前提交中的 CHANGELOG.md.'
+VERSION=${VERSION%%$'\n'*}
+[[ -n "$VERSION" ]] || fail '无法从已提交的 CHANGELOG.md 提取版本号.'
 SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-if ! printf '%s' "$VERSION" | grep -E -q "$SEMVER_RE"; then
-    echo -e "${RED}❌ 错误: 版本号 '$VERSION' 不符合规范 (应以 v 开头，如 v1.2.3，且遵循语义化版本规范(SemVer)${NC}"
-    exit 1
-fi
+[[ "$VERSION" =~ $SEMVER_RE ]] ||
+    fail "版本号 '$VERSION' 不符合要求, 请使用以小写 v 开头的 SemVer (例如 v1.2.3)."
 
-echo -e "${GREEN}✅ 检测到版本号: $VERSION${NC}"
-
-# 检查标签是否存在
-if git rev-parse "$VERSION" >/dev/null 2>&1; then
-    echo -e "${RED}❌ 错误: Git 标签 '$VERSION' 已存在${NC}"
-    exit 1
-fi
-
-# 检查 CHANGELOG.md 是否有修改
-if git diff --quiet HEAD -- CHANGELOG.md; then
-    echo -e "${RED}❌ 错误: CHANGELOG.md 没有修改, 请先更新 CHANGELOG.md${NC}"
-    exit 1
-fi
-
-# 获取当前分支
-CURRENT_BRANCH=$(git branch --show-current)
-echo -e "${YELLOW}📂 当前分支: $CURRENT_BRANCH${NC}"
-
-# 确认操作
-echo ""
-echo -e "${YELLOW}════════════════════════════════════════════════════════════════${NC}"
-echo -e "${CYAN}准备在 main 分支上打标签并发布${NC}"
-echo -e "${CYAN}  版本号:   ${GREEN}$VERSION${NC}"
-echo -e "${CYAN}  当前分支: ${GREEN}$CURRENT_BRANCH${NC}"
-echo -e "${YELLOW}════════════════════════════════════════════════════════════════${NC}"
-echo ""
-
-read -p "确认继续？(y/N) " -n 1 -r
-echo
-if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    echo -e "${RED}操作已取消${NC}"
-    exit 1
-fi
-
-COMMIT_MSG="Release: $VERSION"
-
-echo ""
-echo -e "${YELLOW}[1/5] 提交 CHANGELOG.md 与 public/VERSION...${NC}"
-# 版本对齐 (260916-05 方案A): 版本号与 tag 同源 (均出自 CHANGELOG.md 头部提取),
-# 写入 public/VERSION 随 Release commit 一并提交; set-env-version 模块以 git describe 为源,
-# 而 Release commit 先于打 tag, 不在此写入则仓库内 VERSION 恒滞后一个版本.
-# printf 不带换行, 对齐模块 fs.writeFileSync 的写入格式; 文件守卫保持脚本可复用于无此文件的仓库.
-if [ -f public/VERSION ]; then
-    printf '%s' "$VERSION" > public/VERSION
-    git add CHANGELOG.md public/VERSION
+# Nuxt 构建会重写工作区的 public/VERSION, 发布只核验目标提交中的值.
+COMMITTED_VERSION=$(git show "$HEAD_COMMIT:public/VERSION" 2>/dev/null) ||
+    fail '请先将 public/VERSION 纳入发布提交.'
+[[ "$COMMITTED_VERSION" == "$VERSION" ]] ||
+    fail "请先把 public/VERSION 更新为 $VERSION 并提交."
+TAG_REF="refs/tags/$VERSION"
+if git show-ref --verify --quiet "$TAG_REF"; then
+    fail "本地标签已存在: $VERSION."
 else
-    git add CHANGELOG.md
-fi
-git commit -m "$COMMIT_MSG"
-
-# 如果不在 main 分支，切换到 main
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo -e "${YELLOW}[2/5] 切换到 main 分支...${NC}"
-    git checkout main
-    git pull origin main
+    code=$?
+    ((code == 1)) || fail "无法核验本地标签 (Git 退出码 $code)."
 fi
 
-# 合并当前分支的变更（如果不是 main）
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo -e "${YELLOW}[3/5] 合并 $CURRENT_BRANCH 到 main...${NC}"
-    git merge "$CURRENT_BRANCH" --no-ff -m "chore: Merge $CURRENT_BRANCH for $VERSION"
-else
-    echo -e "${YELLOW}[3/5] 已在 main 分支，跳过合并${NC}"
+for remote in "${REMOTES[@]}"; do
+    assert_remote_tag_absent "$remote"
+done
+
+assert_baseline
+if [[ "${1:-}" == --dry-run ]]; then
+    printf 'DRY RUN: 将为提交 %s 创建注释标签 %s, 并推送到 %s.\n' "$HEAD_COMMIT" "$VERSION" "${REMOTES[*]}"
+    exit 0
 fi
 
-# 推送 main 分支
-echo -e "${YELLOW}[4/5] 推送 main 分支到双仓库...${NC}"
-git push origin main
-git push gitlab main
+printf '将为 main 的提交 %s 创建标签 %s, 并推送到 %s. 确认继续? (y/N) ' "$HEAD_COMMIT" "$VERSION" "${REMOTES[*]}"
+read -r -n 1 confirmation || confirmation=''
+printf '\n'
+[[ "$confirmation" == [Yy] ]] || fail '操作已取消.'
+assert_baseline
+git tag --annotate --message "Release: $VERSION" -- "$VERSION" "$HEAD_COMMIT" ||
+    fail "创建本地标签 $VERSION 失败."
 
-# 创建并推送标签
-echo -e "${YELLOW}[5/5] 创建并推送标签 $VERSION...${NC}"
-git tag -a "$VERSION" -m "$COMMIT_MSG"
-git push origin "$VERSION"
-git push gitlab "$VERSION"
-
-# 切回原分支
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    git checkout "$CURRENT_BRANCH"
-    echo -e "${YELLOW}已切换回分支: $CURRENT_BRANCH${NC}"
-fi
-
-echo ""
-echo -e "${GREEN}════════════════════════════════════════════════════════════════${NC}"
-echo -e "${GREEN}                    ✅ Tag 完成！                               ${NC}"
-echo -e "${GREEN}════════════════════════════════════════════════════════════════${NC}"
-echo ""
-echo -e "${CYAN}版本:${NC}     $VERSION"
+# 显式指定标签引用, 避免默认 push 配置附带分支、其他标签或子模块.
+for remote in "${REMOTES[@]}"; do
+    if ! git push --no-follow-tags --recurse-submodules=no "$remote" "$TAG_REF:$TAG_REF" >/dev/null 2>&1; then
+        fail "推送标签到 $remote 失败. 本地标签 $VERSION 已保留, 请核验远端标签状态."
+    fi
+    printf '已将标签 %s 推送到 %s.\n' "$VERSION" "$remote"
+done
