@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 注册管理员页(CSR, 复刻 SPA 注册路由守卫; 已存在管理员时跳转 404)
+ * Description : 管理员注册与表单校验页面(CSR, 已存在管理员时跳转 404)
 -->
 
 <!--
@@ -38,6 +38,9 @@ useHead({
 
 const router = useRouter()
 const optionsStore = useOptionsStore()
+
+// vue-tsc 3.3.14 会把模板属性值中的 // 误判为注释.
+const accountFormLink = { href: "https://www.jiaopengzi.com", target: "_blank" }
 
 // 表单 label 位置 top | left | right
 const labelPosition = ref<"top" | "left" | "right">("top")
@@ -123,7 +126,7 @@ const submitForm = async (formEl: FormInstance | undefined) => {
                     status-icon
                     @submit.prevent="submitForm(registerFormRef as FormInstance)"
                 >
-                    <AccountFormHeader :a-tag="{ href: 'https://www.jiaopengzi.com', target: '_blank' }" title="注册管理员" />
+                    <AccountFormHeader :a-tag="accountFormLink" title="注册管理员" />
 
                     <el-form-item label="管理员用户名" prop="userName">
                         <el-input v-model="registerForm.userName" clearable placeholder="请输入管理员用户名" />

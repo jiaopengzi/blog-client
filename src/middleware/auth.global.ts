@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 用户区登录守卫 (复刻 SPA authMiddleware 全部分支语义)
+ * Description : 用户区客户端登录守卫及水合后的登录态补检
  */
 
 /**
@@ -11,7 +11,7 @@
  * 1. 未登录访问 /user-info、/checkout → /login?redirect=<fullPath>
  * 2. 已登录未绑定邮箱且目标不是 /user-info → 弹绑定邮箱弹窗 + 警告 + 跳 /user-info
  * 3. 已登录访问 /login → 跳 redirect 参数或首页
- * userStore 在客户端分支内动态加载, 避免其依赖链进入 SSR 入口
+ * 请求层已静态引入 userStore 和消息工具, 守卫只在客户端读取登录态并显示消息
  * bugfix(260824 bug01): initStores 已改为水合完成后 (onNuxtReady) 执行,
  * 守卫在检查 isLogin 前需等待共享初始化完成 (受保护页为纯 CSR, 无 SSR 内容可 mismatch)
  * bugfix(260829 bug01): 补齐 SPA authMiddleware 的未绑定邮箱拦截与已登录访问登录页分支;
@@ -21,6 +21,9 @@
  * 注: SPA 对 requiresAuth 失败另有 isEditing 保护分支 (return false 阻断导航), 受保护页
  * (user-info/checkout) 不承载编辑器, 该分支实际不可达, 未迁移
  */
+
+import { useUserStore } from "@/stores/user"
+import { MessageUtil } from "@/utils/message"
 
 const REQUIRES_AUTH_PREFIXES = ["/user-info", "/checkout"]
 const USER_INFO_PATH = "/user-info"
@@ -42,8 +45,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
 
     const { getInitStoresPromise, isInitStoresReady } = await import("@/stores/init")
-    const { MessageUtil } = await import("@/utils/message")
-    const { useUserStore } = await import("@/stores/user")
 
     const userStore = useUserStore()
 
@@ -93,7 +94,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // initStores 的回源填充若发生在水合中途, 客户端首帧(导航/页脚)与 SSR HTML 不一致,
     // 触发 "Hydration completed but contains mismatches."; 水合完成后(app:suspense:resolve)
     // 再触发, 与 init-stores.client 插件共享同一初始化 Promise, 补检语义不变
-    const router = useRouter()
+    const router = nuxtApp.$router
     const startInitAndRecheck = () => {
         void getInitStoresPromise()
             .then(() => {

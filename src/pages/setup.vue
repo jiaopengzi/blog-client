@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 系统初始化 / 数据库配置页(原 spa views/setup 视图已并入本页面)
+ * Description : 系统初始化与数据库配置页(服务端重启后引导注册管理员)
 -->
 
 <!--
@@ -49,6 +49,9 @@ const esFormRef = useTemplateRef<ElasticsearchFormRef>("esFormRef")
 
 const router = useRouter()
 
+// vue-tsc 3.3.14 会把模板属性值中的 // 误判为注释.
+const accountFormLink = { href: "https://www.jiaopengzi.com", target: "_blank" }
+
 const formWidth = 500
 const labelWidth = 150
 
@@ -71,7 +74,7 @@ const { submit, waitSeconds, isShowTimer } = useDatabase(pgsqlFormRef, redisForm
         <!-- 纯 CSS 背景氛围层(网格+柔光), fixed 定位会盖住普通流, 内容容器已在样式中 position:relative -->
         <AccountBackdrop />
         <div class="setup">
-            <AccountFormHeader :a-tag="{ href: 'https://www.jiaopengzi.com', target: '_blank' }" title="数据库配置" />
+            <AccountFormHeader :a-tag="accountFormLink" title="数据库配置" />
 
             <PgsqlForm class="data-form" ref="pgsqlFormRef" :form-width="formWidth" :label-width="labelWidth" />
             <div class="redis-forms">

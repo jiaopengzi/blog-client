@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : admin 区路由守卫 (复刻 SPA authMiddleware 的 admin 语义)
+ * Description : admin 区路径校验与客户端登录守卫
  */
 
 /**
@@ -11,11 +11,12 @@
  * 1) /admin → /admin/dashboard (与 routeAdmin redirect 一致)
  * 2) 未知 admin 子路径 (不在菜单映射) → 重定向站内 404 (/not-found, 登录与否一致)
  * 3) 未登录访问有效 /admin/** → /login?redirect=<fullPath>
- * admin 整区 ssr:false; userStore 在客户端分支内动态加载,
- * 避免其依赖链 (stores/api) 进入 SSR 入口
+ * admin 整区 ssr:false; 请求层已静态引入 userStore, 守卫仅在客户端读取登录态
  * bugfix(260824 bug01): initStores 已改为水合完成后 (onNuxtReady) 执行,
  * 守卫在检查 isLogin 前需等待共享初始化完成
  */
+
+import { useUserStore } from "@/stores/user"
 
 export default defineNuxtRouteMiddleware(async (to) => {
     if (!to.path.startsWith("/admin")) {
@@ -43,7 +44,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
         const { getInitStoresPromise } = await import("@/stores/init")
         await getInitStoresPromise()
 
-        const { useUserStore } = await import("@/stores/user")
         const userStore = useUserStore()
         if (!userStore.isLogin) {
             return navigateTo(`/login?redirect=${encodeURIComponent(to.fullPath)}`)

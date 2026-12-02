@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : Nuxt 4 配置文件(SWR 水合、服务端渲染、Pinia 与全局样式入口)
+ * Description : Nuxt 4 配置文件(SWR 水合、服务端渲染、Pinia 与构建日志)
  */
 
 import { fileURLToPath, URL } from "node:url"
@@ -27,6 +27,12 @@ const elementPlusComponents = Components({
     resolvers: [ElementPlusResolver()],
     directoryAsNamespace: true, // 解决组件名称重复问题 `component xxx has naming conflicts with other components, ignored.`
 })
+
+const elementPlusComponentsDir = path.join(path.dirname(fileURLToPath(import.meta.resolve("element-plus/es"))), "components")
+const elementPlusStyleEntries = fs
+    .readdirSync(elementPlusComponentsDir, { withFileTypes: true })
+    .filter((component) => component.isDirectory() && fs.existsSync(path.join(elementPlusComponentsDir, component.name, "style/css.mjs")))
+    .map((component) => `element-plus/es/components/${component.name}/style/css`)
 
 // ------------------------------ 旧 SPA vite.config.ts 移植(commonServerOptions / computeBaseUrl) 开始
 // 说明: 以下按原 blog-client/vite.config.ts 移植, 仅保留与 Nuxt 不冲突的部分
@@ -117,8 +123,14 @@ const computeBaseUrl = () => {
 export default defineNuxtConfig({
     compatibilityDate: "2026-08-22",
 
-    // 降低 Nuxt CLI 构建日志噪音, 仅保留 warning 和 error.
     logLevel: "info",
+
+    // 恢复 Vite 的产物及大小报告, Nuxt CLI 使用 info 级别汇总构建阶段.
+    $production: {
+        vite: {
+            logLevel: "info",
+        },
+    },
 
     // DevTools 配置: 仅在开发环境启用, 生产环境禁用
     devtools: { enabled: false },
@@ -392,7 +404,7 @@ export default defineNuxtConfig({
 
         // P0-2(nuxt4-good): 公开资源预压缩统一由 nitro 官方机制承担, 已移除 SPA 遗产的
         // vite-plugin-compression(此前与 nitro 双重压缩)
-        // brotli 刻意关闭(260831-01 问题02): 部署链路的 nginx 官方镜像(nginx:1.31.9-alpine)
+        // brotli 刻意关闭(260831-01 问题02): 部署链路的 nginx 官方镜像(nginx:1.31.10-alpine)
         // 未编译 brotli 模块, .br 预压缩产物无任何消费者, 纯占运行镜像 ~2.6MB 体积;
         // gzip 保留, 由 nginx 的 gzip_static 直发预压缩文件
         compressPublicAssets: {
@@ -417,9 +429,30 @@ export default defineNuxtConfig({
     },
 
     vite: {
+        dev: {
+            sourcemap: { css: false },
+        },
+
         // 移植自旧 SPA vite.config plugins: element-plus 按需导入 + vueJsx
         // (P0-2: gzip 预压缩已移交 nitro.compressPublicAssets, vite-plugin-compression 移除)
-        plugins: [elementPlusAutoImport, elementPlusComponents, vueJsx()],
+        plugins: [
+            {
+                name: "blog-client:remove-deprecated-css-sourcemap",
+                // Nuxt 4.7 仍会注入已弃用的字段, 删除后由 Vite 按新版配置解析.
+                config(config) {
+                    delete config.css?.devSourcemap
+                },
+            },
+            elementPlusAutoImport,
+            elementPlusComponents,
+            vueJsx(),
+        ],
+
+        // 按需样式由 resolver 在转换模板时注入, Vite 扫描源码时无法完整收集这些入口.
+        // 从实际安装包预打包这些入口, 避免首次访问页面时重新预打包并使浏览器的旧请求返回 504.
+        optimizeDeps: {
+            include: ["element-plus/es", ...elementPlusStyleEntries],
+        },
 
         server: {
             // 移植自旧 SPA commonServerOptions.allowedHosts: 允许任何主机通过域名访问 dev server

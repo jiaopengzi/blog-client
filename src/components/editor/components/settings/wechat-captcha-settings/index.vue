@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : WechatCaptcha 默认值设置表单组件
+ * Description : WechatCaptcha 默认值设置与保存校验表单
 -->
 
 <template>
@@ -12,7 +12,7 @@
             <el-input v-model="form.name" placeholder="例如: 您的公众号名称" clearable />
         </el-form-item>
         <el-form-item label="二维码链接 (codeurl)" prop="codeurl">
-            <el-input v-model="form.codeurl" placeholder="例如: https://example.com/qr.png" clearable />
+            <el-input v-model="form.codeurl" :placeholder="codeUrlPlaceholder" clearable />
         </el-form-item>
     </el-form>
     <div class="settings-footer" style="display: flex; justify-content: flex-end">
@@ -43,6 +43,9 @@ const emit = defineEmits<{
 const formRef = useTemplateRef<FormInstance>("formRef")
 
 const form = reactive<WechatCaptchaDefaults>({ name: "", codeurl: "" })
+
+// vue-tsc 3.3.14 会把模板属性值中的 // 误判为注释.
+const codeUrlPlaceholder = "例如: https://example.com/qr.png"
 
 const rules = reactive<FormRules>({
     name: [{ pattern: /^(?!\s).*(?<!\s)$/, message: "前后不能有空格", trigger: "blur" }],
