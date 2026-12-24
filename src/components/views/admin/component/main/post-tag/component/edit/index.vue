@@ -19,7 +19,7 @@ import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "EditTag" })
 

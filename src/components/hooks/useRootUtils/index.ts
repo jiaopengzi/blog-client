@@ -8,9 +8,9 @@
 
 export * from "./types"
 
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
-import { type QueryParamsOptions } from "@/api/request"
+import type { QueryParamsOptions } from "@/api/request"
 
 import { useBreadcrumb } from "./breadcrumb"
 import { useRootRoute } from "./route"

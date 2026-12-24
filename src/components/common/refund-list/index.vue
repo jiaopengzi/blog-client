@@ -19,15 +19,13 @@
         <p class="amount-info" v-if="isAllRefunded">
             支付总金额：<span class="amount">{{ fenToYuan(totalPaidAmount, true) }}</span>，已退款金额：<span class="refund">{{
                 fenToYuan(totalPaidAmount - computedFinal(totalPaidAmount, items), true)
-            }}</span
-            >，已全部退款。
+            }}</span>，已全部退款。
         </p>
 
         <p class="amount-info" v-else>
             支付总金额：<span class="amount">{{ fenToYuan(totalPaidAmount, true) }}</span>，已退款金额：<span class="refund">{{
                 fenToYuan(totalPaidAmount - computedFinal(totalPaidAmount, items), true)
-            }}</span
-            >，剩余可退款金额：<span class="final-amount">{{ fenToYuan(computedFinal(totalPaidAmount, items), true) }}</span>。
+            }}</span>，剩余可退款金额：<span class="final-amount">{{ fenToYuan(computedFinal(totalPaidAmount, items), true) }}</span>。
         </p>
     </div>
 </template>
@@ -35,7 +33,7 @@
 <script lang="ts" setup>
 import { computed } from "vue"
 
-import { type RefundRes } from "@/api/order/common"
+import type { RefundRes } from "@/api/order/common"
 import { fenToYuan } from "@/utils/amount"
 
 defineOptions({ name: "RefundList" })

@@ -46,7 +46,7 @@
 
 <script lang="ts" setup>
 import { InfoFilled } from "@element-plus/icons-vue"
-import { type FormInstance, type FormRules } from "element-plus"
+import type { FormInstance, FormRules } from "element-plus"
 import { debounce } from "throttle-debounce"
 import { onMounted, reactive, ref } from "vue"
 

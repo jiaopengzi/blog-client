@@ -30,7 +30,7 @@
 import type { ElInput } from "element-plus"
 import { computed, nextTick, onBeforeMount, ref, useTemplateRef } from "vue"
 
-import { type PostTag as PostTagType } from "@/api/postTag/view"
+import type { PostTag as PostTagType } from "@/api/postTag/view"
 import PostTag, { usePostTagData } from "@/components/layout/aside/post-tag"
 import MessageUtil from "@/utils/message"
 

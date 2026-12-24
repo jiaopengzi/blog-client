@@ -6,14 +6,14 @@
  * Description : 上传请求策略基类
  */
 
-import { type UploadRequestOptions } from "element-plus"
+import type { UploadRequestOptions } from "element-plus"
 
 import type { Res, ResPromise } from "@/api/response"
 import { handleResErr, ResponseCode } from "@/api/response"
-import { type ChunkMetadata } from "@/api/upload/chunk"
-import { type ConfirmAfterUploadBySignedUrlRequest } from "@/api/upload/confirmAfterUploadBySignedUrl"
-import { type ConfirmBeforeUploadRequest } from "@/api/upload/confirmBeforeUpload"
-import { type GetUploadFileUrlRequest } from "@/api/upload/getUploadFileUrl"
+import type { ChunkMetadata } from "@/api/upload/chunk"
+import type { ConfirmAfterUploadBySignedUrlRequest } from "@/api/upload/confirmAfterUploadBySignedUrl"
+import type { ConfirmBeforeUploadRequest } from "@/api/upload/confirmBeforeUpload"
+import type { GetUploadFileUrlRequest } from "@/api/upload/getUploadFileUrl"
 import { uploadFileBySignedUrlAPI } from "@/api/upload/uploadFileBySignedUrl"
 import type { Chunk, RequestStrategy, UploadFileInfo } from "@/utils/chunkUpload"
 import { MessageUtil } from "@/utils/message"

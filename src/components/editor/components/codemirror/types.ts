@@ -7,7 +7,7 @@
  */
 
 import type { Completion } from "@codemirror/autocomplete"
-import { type Extension } from "@codemirror/state"
+import type { Extension } from "@codemirror/state"
 
 import type { CreateSetupType, ImageUploadHandler, MarkdownRulesConfig } from "@/pkg/codemirror"
 import type { VimKeyMapping } from "@/stores/editor-defaults"

@@ -31,14 +31,14 @@
 <script lang="ts" setup>
 import { ref, watch } from "vue"
 
-import { type PostVideoTocTree } from "@/api/post/common"
+import type { PostVideoTocTree } from "@/api/post/common"
 import VideoPlayer from "@/components/player"
 
 import VideoEpisode from "../video-episode"
-import { type Data } from "../video-toc-tree-base"
+import type { Data } from "../video-toc-tree-base"
 import VideoTocTreeDisplay from "../video-toc-tree-display"
 import { usePayVideo } from "./hooks"
-import { type PayVideoProps } from "./types.ts"
+import type { PayVideoProps } from "./types.ts"
 
 defineOptions({ name: "PayVideo" })
 

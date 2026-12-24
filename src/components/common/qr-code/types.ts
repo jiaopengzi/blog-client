@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type Options } from "qr-code-styling"
+import type { Options } from "qr-code-styling"
 
 // 使用 qr-code-styling 的类型
 export type QRCodeOptions = Options

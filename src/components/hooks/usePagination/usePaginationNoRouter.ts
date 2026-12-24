@@ -6,10 +6,10 @@
  * Description : 评论分页请求
  */
 
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
-import { type PaginationWithoutKeyWord } from "@/api/request"
-import { type Pagination } from "@/api/response"
+import type { PaginationWithoutKeyWord } from "@/api/request"
+import type { Pagination } from "@/api/response"
 
 /**
  * 评论分页请求

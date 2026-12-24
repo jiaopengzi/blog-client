@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Pagination, Res, ResPromise } from "@/api/response"
 
-import { type PostResPaginationByAdmin } from "./common"
+import type { PostResPaginationByAdmin } from "./common"
 import type { ViewPostByAdminRequest } from "./viewByAdmin"
 
 // 自己的文章请求

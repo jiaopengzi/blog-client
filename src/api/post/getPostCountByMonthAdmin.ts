@@ -9,8 +9,8 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostType } from "./common"
-import { type PostCountByMonth } from "./getPostCountByMonth"
+import type { PostType } from "./common"
+import type { PostCountByMonth } from "./getPostCountByMonth"
 
 /**
  * getPostCountByMonthAdminAPI 获取后台指定文章类型的月份统计

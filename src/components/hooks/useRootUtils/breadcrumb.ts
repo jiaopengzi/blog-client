@@ -6,7 +6,7 @@
  * Description : 面包屑相关
  */
 
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
 import { RouteNames } from "@/router"
 

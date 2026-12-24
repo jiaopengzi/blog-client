@@ -6,7 +6,7 @@
  * Description : 评论文章信息
  */
 
-import { type CommentPostRes } from "@/api/comment/common"
+import type { CommentPostRes } from "@/api/comment/common"
 
 export interface PostProps {
     post: CommentPostRes // 文章信息

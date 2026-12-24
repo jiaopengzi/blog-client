@@ -6,7 +6,7 @@
  * Description : 视频集数类型
  */
 
-import { type PostVideoTocTree } from "@/api/post/common"
+import type { PostVideoTocTree } from "@/api/post/common"
 
 export interface VideoEpisodeProps {
     isPaid: boolean // 是否付费

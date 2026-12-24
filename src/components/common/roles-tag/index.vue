@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { type UserCountGroupByRole } from "@/api/user/getUserCountGroupByRole"
+import type { UserCountGroupByRole } from "@/api/user/getUserCountGroupByRole"
 
 defineOptions({ name: "RolesTag" })
 

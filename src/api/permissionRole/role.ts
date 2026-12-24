@@ -6,7 +6,7 @@
  * Description : 角色相关
  */
 
-import { type UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
+import type { UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 import { PermissionNames } from "@/api/permissionRole/permissionNames"

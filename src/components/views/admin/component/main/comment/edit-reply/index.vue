@@ -48,7 +48,7 @@ import { CommentEditorMode } from "@/components/common/post-detail/components/co
 import CommentEditor from "@/components/common/post-detail/components/comment-editor/index.vue"
 import CommentItem from "@/components/common/post-detail/components/comment-list/comment-item/index.vue"
 
-import { type EditReplyProps } from "./types"
+import type { EditReplyProps } from "./types"
 
 defineOptions({ name: "CommentEditReply" })
 

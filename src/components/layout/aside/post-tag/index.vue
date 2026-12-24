@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
 
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 import { IconKeys } from "@/components/common/icons"
 import TagItem from "@/components/common/tag-item"
 

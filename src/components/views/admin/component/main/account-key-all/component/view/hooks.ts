@@ -9,7 +9,7 @@
 import type { FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { reactive, type Ref } from "vue"
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { RegexPatterns } from "@/utils/regexPatterns"
 
 import type { ViewForm } from "./types"

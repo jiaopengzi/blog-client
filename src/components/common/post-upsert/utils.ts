@@ -7,12 +7,12 @@
  */
 
 import { CommentStatusCode, PayStrategy, PostStatusCode, PostType, PostTypeDisplay } from "@/api/post/common"
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { RouteNames, type RouteNames as RouteName } from "@/router"
 import type { ThumbnailSelectOption } from "@/components/common/thumbnail-select-dialog"
 import { MessageUtil } from "@/utils/message"
-import { type UpsertPostForm } from "./types"
+import type { UpsertPostForm } from "./types"
 
 // 定时文章展示时间提醒容差, 如果展示时间明显晚于当前时间(超过容差), 则认为用户可能不清楚展示时间设置在未来, 需要展示提醒
 const FuturePostPushTimeTipToleranceMs = 1000

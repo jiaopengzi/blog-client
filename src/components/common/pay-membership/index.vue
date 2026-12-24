@@ -31,14 +31,14 @@
 <script lang="ts" setup>
 import { onBeforeMount, ref } from "vue"
 
-import { type MembershipRes } from "@/api/membership/common"
+import type { MembershipRes } from "@/api/membership/common"
 import { getMembershipPayRolesAPI } from "@/api/membership/getPayRoles"
 import { ResponseCode } from "@/api/response"
 import { Names } from "@/customElements/constants"
 import { useCustomElementsDataCacheStore } from "@/stores/customElementsDataCache"
 import { fenToYuan } from "@/utils/amount"
 
-import { type PayMembershipProps } from "./types"
+import type { PayMembershipProps } from "./types"
 
 defineOptions({ name: "PayMembership" })
 

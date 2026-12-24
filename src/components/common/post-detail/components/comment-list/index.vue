@@ -48,8 +48,8 @@
 import type { Completion } from "@codemirror/autocomplete"
 import { onBeforeMount, reactive, watch } from "vue"
 
-import { type CommentRes } from "@/api/comment/common"
-import { type ViewCommentRequest } from "@/api/comment/viewByPostID"
+import type { CommentRes } from "@/api/comment/common"
+import type { ViewCommentRequest } from "@/api/comment/viewByPostID"
 import { useDevice } from "@/components/hooks/useDevice"
 
 import CommentItem from "./comment-item/index.vue"

@@ -61,7 +61,7 @@
 <script lang="ts" setup>
 import { reactive } from "vue"
 
-import { type AccountKeyRes } from "@/api/accountKey/common"
+import type { AccountKeyRes } from "@/api/accountKey/common"
 import { deleteAccountKeyAPI, type DeleteAccountKeyRequest } from "@/api/accountKey/delete"
 import { viewAccountKeyAPI, type ViewAccountKeyRequest } from "@/api/accountKey/view"
 import { nullPgSqlDateTime } from "@/api/common"
@@ -75,7 +75,7 @@ import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 
 import AddTag from "./component/add"
 import EditTag from "./component/edit"
-import { type ViewForm } from "./component/view"
+import type { ViewForm } from "./component/view"
 
 defineOptions({ name: RouteNames.AccountKeyAll })
 

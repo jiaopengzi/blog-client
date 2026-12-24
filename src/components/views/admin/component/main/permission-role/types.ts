@@ -6,7 +6,7 @@
  * Description : 权限角色类型定义
  */
 
-import { type UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
+import type { UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
 import { PermissionNames } from "@/api/permissionRole/permissionNames"
 
 export interface Role {

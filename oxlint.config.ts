@@ -194,6 +194,8 @@ export default defineConfig({
         // ---------- typescript: restriction ----------
         // 空对象类型用 Record<string, unknown> 等明确写法表达.
         "typescript/no-empty-object-type": "warn",
+        // 纯类型导入写整句 import type; verbatimModuleSyntax 下 import { type X } 会保留为运行时副作用导入.
+        "typescript/no-import-type-side-effects": "warn",
         // 禁止 namespace, 统一用 ES 模块.
         "typescript/no-namespace": "warn",
         // 已非空断言的值不再接 ??, 语义重复.

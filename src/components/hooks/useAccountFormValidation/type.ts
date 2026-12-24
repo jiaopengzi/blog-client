@@ -8,7 +8,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { type Ref } from "vue"
+import type { Ref } from "vue"
 
 /**
  * @description: 自定义校验函数类型

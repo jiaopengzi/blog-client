@@ -41,7 +41,7 @@
 import type { FormInstance, FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { ref, useTemplateRef } from "vue"
 
-import { type OrderRefundRequest } from "@/api/order/refund"
+import type { OrderRefundRequest } from "@/api/order/refund"
 
 import { useOrderRefund } from "./hooks"
 import type { OrderRefundForm } from "./types"

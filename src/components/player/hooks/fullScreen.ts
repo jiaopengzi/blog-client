@@ -10,7 +10,7 @@ import screenfull from "screenfull"
 import { type Reactive, type Ref, watch } from "vue"
 
 import { PlayerStateManager } from "../state"
-import { type PlayerState } from "../types"
+import type { PlayerState } from "../types"
 
 /**
  * @description: 在浏览器原生全屏开启时退出全屏.

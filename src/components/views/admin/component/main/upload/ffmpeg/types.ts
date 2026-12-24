@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type BaseConfigFormRef } from "@/components/common/base-config-form"
+import type { BaseConfigFormRef } from "@/components/common/base-config-form"
 
 export interface UploadFFmpegFormRef extends HTMLElement {
     root: HTMLElement

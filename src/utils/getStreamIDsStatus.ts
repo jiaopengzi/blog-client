@@ -7,7 +7,7 @@
  */
 
 import { getStreamIDsStatusAPI, type StreamsStatusRequest, StreamStatus } from "@/api/helper/getStreamIDsStatus"
-import { type StreamInfo } from "@/api/helper/getStreamIDsStatus"
+import type { StreamInfo } from "@/api/helper/getStreamIDsStatus"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { MessageUtil } from "@/utils/message"
 

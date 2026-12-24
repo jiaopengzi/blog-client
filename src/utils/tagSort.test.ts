@@ -8,8 +8,8 @@
 
 import { describe, expect, it } from "vitest"
 
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
 
 import { comparePostTagName, comparePostTaxonomyName, sortPostTagsByCount, sortPostTaxonomiesByCount } from "./tagSort"
 

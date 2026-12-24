@@ -8,7 +8,7 @@
 
 import { type Reactive, ref } from "vue"
 
-import { type QueryParamsOptions } from "@/api/request"
+import type { QueryParamsOptions } from "@/api/request"
 import { routerPushByParams } from "@/router"
 import { RouteNames } from "@/router"
 import { parseRouteQuery } from "@/utils/queryParam"

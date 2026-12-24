@@ -62,7 +62,7 @@
 import { reactive } from "vue"
 
 import { deletePostCategoryAPI, type DeletePostCategoryRequest } from "@/api/postCategory/delete"
-import { type PostCategory } from "@/api/postCategory/view"
+import type { PostCategory } from "@/api/postCategory/view"
 import { viewPostCategoryAPI } from "@/api/postCategory/view"
 import type { PaginationRequest } from "@/api/request"
 import { ResponseCode } from "@/api/response"
@@ -75,7 +75,7 @@ import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 
 import AddTag from "./component/add"
 import EditTag from "./component/edit"
-import { type ViewForm } from "./component/view"
+import type { ViewForm } from "./component/view"
 
 defineOptions({ name: RouteNames.PostCategory })
 

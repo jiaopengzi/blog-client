@@ -25,7 +25,6 @@ const mainCss = compileString(
     {
         url: styleUrl,
         importers: [{ findFileUrl: (url) => (url === "reset-css" ? pathToFileURL(require.resolve(url)) : null) }],
-        silenceDeprecations: ["color-4-api"],
     },
 ).css
 

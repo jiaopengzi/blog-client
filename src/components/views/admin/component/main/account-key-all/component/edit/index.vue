@@ -13,7 +13,7 @@
 <script lang="ts" setup>
 import { ref } from "vue"
 
-import { type UpdateAccountKeyRequest } from "@/api/accountKey/common"
+import type { UpdateAccountKeyRequest } from "@/api/accountKey/common"
 import { updateAccountKeyAPI } from "@/api/accountKey/update"
 import { ResponseCode } from "@/api/response"
 import { yuanToFen } from "@/utils/amount"
@@ -21,7 +21,7 @@ import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 import { formatTime } from "../view/hooks"
 
 defineOptions({ name: "EditAccountKey" })

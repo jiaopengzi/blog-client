@@ -24,7 +24,7 @@ import { computed, type ComputedRef, reactive, useTemplateRef, watch } from "vue
 
 import BaseConfigForm, { type BaseConfigFormRef, dbRules, prefixValidatorFunc, urlListValidatorFunc } from "@/components/common/base-config-form"
 
-import { type ESForm } from "./types"
+import type { ESForm } from "./types"
 
 defineOptions({ name: "ElasticsearchForm" })
 

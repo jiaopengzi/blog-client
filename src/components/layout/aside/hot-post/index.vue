@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
 
-import { type PostResCommon } from "@/api/post/common"
+import type { PostResCommon } from "@/api/post/common"
 import { IconKeys } from "@/components/common/icons"
 import PostItem from "@/components/common/post-item-aside"
 

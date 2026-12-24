@@ -8,7 +8,7 @@
 
 import { computed, type Ref, ref, watch } from "vue"
 
-import { type PostVideoTocTree } from "@/api/post/common"
+import type { PostVideoTocTree } from "@/api/post/common"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { getUserPostVideoProgressAPI, type GetUserPostVideoProgressRequest, type GetUserPostVideoProgressResponse } from "@/api/video/getUserPostVideoProgress"
 import { getUserVideoProgressAPI, type GetUserVideoProgressRequest, type GetUserVideoProgressResponse } from "@/api/video/getUserVideoProgress"

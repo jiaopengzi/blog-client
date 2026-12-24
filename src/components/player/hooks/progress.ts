@@ -9,7 +9,7 @@
 import { ref, type Reactive, type Ref } from "vue"
 
 import { PlayerStateManager } from "../state"
-import { type PlayerState } from "../types"
+import type { PlayerState } from "../types"
 
 /**
  * 管理播放器的待恢复进度

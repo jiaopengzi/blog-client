@@ -86,7 +86,7 @@ import { useOptionsStore } from "@/stores/options"
 import { formatTime } from "@/utils/dateTime"
 import { isZero, unit } from "@/utils/unit"
 
-import { type PostMetaProps } from "./types"
+import type { PostMetaProps } from "./types"
 
 defineOptions({ name: "PostMeta" })
 

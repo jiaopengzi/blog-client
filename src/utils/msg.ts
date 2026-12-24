@@ -8,7 +8,7 @@
 
 import type { Res } from "@/api/response"
 import { handleResErr, ResponseCode } from "@/api/response"
-import { type AccessTokenResponse } from "@/api/user/common"
+import type { AccessTokenResponse } from "@/api/user/common"
 import { formatDurationTime } from "@/utils/dateTime"
 
 // 获取用户禁用信息

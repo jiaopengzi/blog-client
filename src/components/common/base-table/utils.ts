@@ -12,7 +12,7 @@ import type { SwitchItem, SwitchItemColor, SwitchItemLabel } from "@/components/
 import { LocalStorageKey } from "@/stores/local"
 import { formatTime } from "@/utils/dateTime"
 
-import { type BaseTableListExpose, type FormatTableData, type TableData, type TableVisibleStoreReadable } from "./types"
+import type { BaseTableListExpose, FormatTableData, TableData, TableVisibleStoreReadable } from "./types"
 
 // 列宽存储结构: { [routeName]: { [列 prop]: 宽度(px) } }
 type ColumnWidthStore = Record<string, Record<string, number>>

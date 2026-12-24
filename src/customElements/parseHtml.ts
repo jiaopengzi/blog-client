@@ -9,8 +9,8 @@
 import { parse as parseHtmlWithNodeParser } from "node-html-parser"
 import type { HTMLElement as ParsedHTMLElement, Node as ParsedNode } from "node-html-parser"
 
-import { type PayKeyProps } from "@/components/common/pay-key"
-import { type PlayerState } from "@/components/player"
+import type { PayKeyProps } from "@/components/common/pay-key"
+import type { PlayerState } from "@/components/player"
 import { getLoginViewState, type LoginViewState } from "@/customElementsMount/LoginView"
 import { getPayKeyState } from "@/customElementsMount/PayKey"
 import { getPowerBIState, type PowerBIState } from "@/customElementsMount/PowerBI"

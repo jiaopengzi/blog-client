@@ -10,7 +10,7 @@ import { IconKeys } from "@/components/common/icons" // 图标名称枚举
 import { RouteNamesAdmin } from "@/router"
 import { PermissionNames } from "@/api/permissionRole/permissionNames" // 权限名称枚举
 
-import { type AdminMenuItemMap, type AdminMenuItemMapWithIndex } from "./types"
+import type { AdminMenuItemMap, AdminMenuItemMapWithIndex } from "./types"
 
 export const adminMenuItemMap: AdminMenuItemMap = {
     [RouteNamesAdmin.Dashboard]: {

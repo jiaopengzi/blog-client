@@ -14,13 +14,13 @@
 import { reactive, ref } from "vue"
 
 import { MembershipStatus } from "@/api/membership/common"
-import { type InsertMembershipRequest } from "@/api/membership/common"
+import type { InsertMembershipRequest } from "@/api/membership/common"
 import { insertMembershipAPI } from "@/api/membership/insert"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "AddMembership" })
 

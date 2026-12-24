@@ -8,7 +8,7 @@
 
 import { type ComputedRef, createApp, h } from "vue"
 
-import { type MembershipRes } from "@/api/membership/common"
+import type { MembershipRes } from "@/api/membership/common"
 import PayMembership from "@/components/common/pay-membership"
 
 import { Names } from "../customElements/constants"

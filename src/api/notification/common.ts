@@ -6,7 +6,7 @@
  * Description : 通知共用内容
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import type { DataWithImg } from "@/components/common"
 
 // 通知状态

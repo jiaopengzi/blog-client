@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostType } from "./common"
+import type { PostType } from "./common"
 
 export interface PostCountByAuthor {
     post_author: string // 作者 ID

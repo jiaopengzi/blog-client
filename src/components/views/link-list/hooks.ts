@@ -9,7 +9,7 @@
 import { type Reactive, reactive, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
-import { type LinkRes } from "@/api/link/common"
+import type { LinkRes } from "@/api/link/common"
 import { viewLinkAPI, type ViewLinkRequest } from "@/api/link/view"
 import { getEmptyPagination, type Pagination, ResponseCode } from "@/api/response"
 import { usePagination } from "@/components/hooks/usePagination"

@@ -24,7 +24,7 @@
 import { reactive } from "vue"
 
 import { postStarGetOwnAPI, type PostStarRes } from "@/api/post/starGetOwn"
-import { type PaginationRequest } from "@/api/request"
+import type { PaginationRequest } from "@/api/request"
 import { ResponseCode } from "@/api/response"
 import type { TableColumn } from "@/components/common/base-table"
 import BaseTable from "@/components/common/base-table/index.vue"

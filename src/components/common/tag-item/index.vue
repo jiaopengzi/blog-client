@@ -13,7 +13,7 @@
 <script lang="ts" setup>
 import { computed, type ComputedRef } from "vue"
 
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 
 import TagItemBase, { type TagBase } from "../tag-item-base"
 

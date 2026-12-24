@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type FileAllowed } from "@/api/setting/getUpload"
+import type { FileAllowed } from "@/api/setting/getUpload"
 
 export interface FileAllowedRef extends HTMLElement {
     root: HTMLElement

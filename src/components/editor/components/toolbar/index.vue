@@ -52,7 +52,7 @@
 <script lang="ts" setup>
 import { useResizeObserver } from "@vueuse/core"
 import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue"
-import { type EmojiExt } from "vue3-emoji-picker"
+import type { EmojiExt } from "vue3-emoji-picker"
 
 import { CommandsKey } from "../../command"
 import BarAlert, { Alerts } from "./components/alert"

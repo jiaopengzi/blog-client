@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest"
 
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 
 import { sortPostTagsByAdminCount } from "./utils"
 

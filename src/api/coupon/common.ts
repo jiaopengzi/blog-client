@@ -6,7 +6,7 @@
  * Description : 优惠券共用内容
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import type { DataWithImg } from "@/components/common"
 
 // 优惠券叠加使用状态

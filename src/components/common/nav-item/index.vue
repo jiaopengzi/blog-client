@@ -23,7 +23,7 @@
 </template>
 
 <script lang="ts" setup>
-import { type NavItemProps } from "./types"
+import type { NavItemProps } from "./types"
 
 defineOptions({ name: "IconNav" })
 

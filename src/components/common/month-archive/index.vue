@@ -39,7 +39,7 @@ import { computed, onMounted, ref } from "vue"
 
 import { IconKeys } from "@/components/common/icons"
 
-import { type MonthArchiveData } from "./types"
+import type { MonthArchiveData } from "./types"
 
 defineOptions({ name: "MonthArchive" })
 

@@ -24,11 +24,11 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from "vue"
 
-import { type PostVideoTocTree } from "@/api/post/common"
+import type { PostVideoTocTree } from "@/api/post/common"
 import JIcon, { IconKeys } from "@/components/common/icons"
 
 import { useVideoTocTree } from "../video-toc-tree-base"
-import { type VideoEpisodeProps } from "./types.ts"
+import type { VideoEpisodeProps } from "./types.ts"
 
 defineOptions({ name: "VideoEpisode" })
 

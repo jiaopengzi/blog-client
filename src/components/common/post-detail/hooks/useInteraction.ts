@@ -10,9 +10,9 @@ import { useResizeObserver } from "@vueuse/core"
 import { storeToRefs } from "pinia"
 import { computed, type ComputedRef, type Ref, ref, watch } from "vue"
 
-import { type PostLikeRequest } from "@/api/post/like"
-import { type PostStarRequest } from "@/api/post/star"
-import { type PostMetaProps } from "@/components/common/post-meta"
+import type { PostLikeRequest } from "@/api/post/like"
+import type { PostStarRequest } from "@/api/post/star"
+import type { PostMetaProps } from "@/components/common/post-meta"
 import { useDeviceStore } from "@/stores/device"
 import { useOptionsStore } from "@/stores/options"
 import { useUserStore } from "@/stores/user"
@@ -20,7 +20,7 @@ import { useStatusStore } from "@/stores/status"
 import { copyText } from "@/utils/clipboard"
 import { MessageUtil } from "@/utils/message"
 
-import { type InteractionIcon, type InteractionItemProps } from "../components/interaction"
+import type { InteractionIcon, InteractionItemProps } from "../components/interaction"
 import { PostDetailType } from "../types"
 
 /**

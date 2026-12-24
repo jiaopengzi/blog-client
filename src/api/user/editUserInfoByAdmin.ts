@@ -6,7 +6,7 @@
  * Description : 编辑用户
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import type { StreamsStatusRes } from "@/api/helper/getStreamIDsStatus"
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"

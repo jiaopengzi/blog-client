@@ -7,7 +7,7 @@
  */
 
 import { IconKeys } from "@/components/common/icons"
-import { type MenuItemWithIndex } from "@/components/common/recursive-menu-item"
+import type { MenuItemWithIndex } from "@/components/common/recursive-menu-item"
 
 export interface NavItemProps extends MenuItemWithIndex {
     is_enabled: boolean // 是否启用

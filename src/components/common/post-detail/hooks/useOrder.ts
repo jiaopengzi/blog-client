@@ -8,9 +8,9 @@
 
 import { type Ref, ref } from "vue"
 
-import { type MembershipRes } from "@/api/membership/common"
+import type { MembershipRes } from "@/api/membership/common"
 import { ProductType } from "@/api/order/common"
-import { type Product } from "@/api/order/create"
+import type { Product } from "@/api/order/create"
 import { orderCreateAPI, type OrderCreateRequest } from "@/api/order/create"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { ContentPayType } from "@/components/common/pay-content"

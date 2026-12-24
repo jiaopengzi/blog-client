@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type AccessTokenResponse } from "./common"
+import type { AccessTokenResponse } from "./common"
 
 export interface LoginRequest {
     login_name: string

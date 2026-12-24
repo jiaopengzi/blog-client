@@ -6,7 +6,7 @@
  * Description : 网站选项表单类型
  */
 
-import { type CreateSetupType } from "@/pkg/codemirror"
+import type { CreateSetupType } from "@/pkg/codemirror"
 
 export interface APPOptionFormRef extends HTMLElement {
     root: HTMLElement

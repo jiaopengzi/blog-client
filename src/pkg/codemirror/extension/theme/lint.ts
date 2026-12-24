@@ -6,7 +6,7 @@
  * Description : Lint 主题样式
  */
 
-import { type Extension } from "@codemirror/state"
+import type { Extension } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
 // 暗色主题下的 Lint 样式调整

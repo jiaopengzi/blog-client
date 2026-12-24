@@ -10,7 +10,7 @@ import type { StreamsStatusRes } from "@/api/helper/getStreamIDsStatus"
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type UpdatePostRequest } from "./common"
+import type { UpdatePostRequest } from "./common"
 
 export interface UpdatePostResData extends StreamsStatusRes {
     updated_at: string

@@ -10,7 +10,7 @@ import type { SocialLoginType } from "@/api/common"
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type AccessTokenResponse } from "./common"
+import type { AccessTokenResponse } from "./common"
 
 // 社交登录
 export function socialLogin(loginType: SocialLoginType): ResPromise<Res<string>> {

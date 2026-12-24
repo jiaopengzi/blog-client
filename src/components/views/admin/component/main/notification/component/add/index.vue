@@ -14,14 +14,14 @@
 import { reactive, ref } from "vue"
 
 import { NotificationCategory, NotificationFormat, NotificationPushStatus, NotificationStatus } from "@/api/notification/common"
-import { type InsertNotificationRequest } from "@/api/notification/common"
+import type { InsertNotificationRequest } from "@/api/notification/common"
 import { insertNotificationAPI } from "@/api/notification/insert"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "AddNotification" })
 

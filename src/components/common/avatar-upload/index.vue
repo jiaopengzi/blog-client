@@ -55,7 +55,7 @@
 <script lang="ts" setup>
 import "cropperjs"
 
-import { type CropperSelection } from "cropperjs"
+import type { CropperSelection } from "cropperjs"
 import { ElButton, ElDialog } from "element-plus"
 import { ref, useTemplateRef } from "vue"
 

@@ -8,7 +8,7 @@
 
 import { reactive } from "vue"
 
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 import { viewPostTagTopNAPI } from "@/api/postTag/viewPostTagTopN"
 import { viewPostTagTopNAdminAPI } from "@/api/postTag/viewPostTagTopNAdmin"
 import { ResponseCode } from "@/api/response"

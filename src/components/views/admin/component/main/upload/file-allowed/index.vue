@@ -42,7 +42,7 @@
 import type { FormInstance, FormRules } from "element-plus"
 import { computed, reactive, ref, useTemplateRef, watch } from "vue"
 
-import { type FileAllowed } from "@/api/setting/getUpload"
+import type { FileAllowed } from "@/api/setting/getUpload"
 import { ByteUnit, convertBytes } from "@/utils/byte"
 import { MessageUtil } from "@/utils/message"
 

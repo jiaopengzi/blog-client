@@ -75,7 +75,7 @@ import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 
 import AddLink from "./component/add"
 import EditLink from "./component/edit"
-import { type ViewForm } from "./component/view"
+import type { ViewForm } from "./component/view"
 
 defineOptions({ name: RouteNames.Links })
 

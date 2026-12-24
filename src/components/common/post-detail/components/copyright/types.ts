@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type AvatarInitialsProps } from "@/components/common/avatar-initials"
+import type { AvatarInitialsProps } from "@/components/common/avatar-initials"
 
 export interface CopyrightProps {
     title: string

@@ -45,7 +45,7 @@
 </template>
 
 <script lang="ts" setup>
-import { type FormInstance, type FormRules } from "element-plus"
+import type { FormInstance, FormRules } from "element-plus"
 import { debounce } from "throttle-debounce"
 import { reactive, ref } from "vue"
 

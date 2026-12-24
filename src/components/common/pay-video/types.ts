@@ -6,7 +6,7 @@
  * Description : 付费视频类型
  */
 
-import { type PostVideoTocTree } from "@/api/post/common"
+import type { PostVideoTocTree } from "@/api/post/common"
 
 export interface PayVideoProps {
     postId: string // 文章 ID

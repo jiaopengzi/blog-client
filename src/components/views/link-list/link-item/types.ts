@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type LinkRes } from "@/api/link/common"
+import type { LinkRes } from "@/api/link/common"
 
 export interface LinkItemProps {
     data: LinkRes

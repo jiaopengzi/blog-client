@@ -10,7 +10,7 @@ import { PostStatusCode } from "@/api/post/common"
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostType } from "./common"
+import type { PostType } from "./common"
 
 export interface PostCountByStatus {
     post_status: PostStatusCode // 文章状态

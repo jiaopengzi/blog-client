@@ -20,14 +20,14 @@
 <script lang="ts" setup>
 import { ref } from "vue"
 
-import { type UpdateNotificationRequest } from "@/api/notification/common"
+import type { UpdateNotificationRequest } from "@/api/notification/common"
 import { updateNotificationAPI } from "@/api/notification/update"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "EditNotification" })
 

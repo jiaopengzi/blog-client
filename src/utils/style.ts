@@ -6,7 +6,7 @@
  * Description : 样式工具类
  */
 
-import { type ImgFit } from "@/components/common"
+import type { ImgFit } from "@/components/common"
 
 import { findFirstOutsideString, findMatchingBlockEnd, removeCommentsSafe } from "./cssValidator"
 

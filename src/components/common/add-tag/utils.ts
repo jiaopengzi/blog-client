@@ -6,7 +6,7 @@
  * Description : add-tag 标签排序工具
  */
 
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 import { sortPostTagsByCount } from "@/utils/tagSort"
 
 /**

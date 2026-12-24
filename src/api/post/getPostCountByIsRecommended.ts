@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostType } from "./common"
+import type { PostType } from "./common"
 
 export interface PostCountByIsRecommended {
     is_recommended: number // 是否推荐

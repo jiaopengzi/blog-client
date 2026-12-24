@@ -33,7 +33,7 @@
 <script lang="ts" setup>
 import { reactive } from "vue"
 
-import { type AccountKeyItemRes } from "@/api/accountKey/common"
+import type { AccountKeyItemRes } from "@/api/accountKey/common"
 import { deleteAccountKeyItemAPI, type DeleteAccountKeyItemRequest } from "@/api/accountKey/deleteItem"
 import { viewAccountKeyItemAPI, type ViewAccountKeyItemRequest } from "@/api/accountKey/viewItem"
 import { ResponseCode } from "@/api/response"

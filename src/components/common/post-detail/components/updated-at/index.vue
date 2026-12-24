@@ -18,7 +18,7 @@ import { computed } from "vue"
 
 import { formatTime } from "@/utils/dateTime"
 
-import { type UpdatedAtProps } from "./types.ts"
+import type { UpdatedAtProps } from "./types.ts"
 
 defineOptions({ name: "DetailUpdatedAt" })
 

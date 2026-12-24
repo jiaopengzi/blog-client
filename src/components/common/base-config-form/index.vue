@@ -53,7 +53,7 @@ import { reactive, useTemplateRef } from "vue"
 
 import { type CloudType, useCheckCloudConfig } from "@/components/hooks/useCheckCloudConfig"
 
-import { type BaseConfigFormType } from "./types"
+import type { BaseConfigFormType } from "./types"
 
 defineOptions({ name: "BaseConfigForm" })
 

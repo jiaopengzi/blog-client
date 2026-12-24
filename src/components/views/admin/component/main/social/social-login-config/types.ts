@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type LoginConfig } from "@/api/setting/getSocialLogin"
+import type { LoginConfig } from "@/api/setting/getSocialLogin"
 
 export interface SocialLoginConfigRef extends HTMLElement {
     root: HTMLElement

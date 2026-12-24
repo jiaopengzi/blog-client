@@ -10,14 +10,14 @@
 
 import type { FormRules } from "element-plus"
 import { reactive } from "vue"
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
 import { Target } from "@/api/common"
 import { imageURLRequiredValidatorFunc } from "@/components/common/base-config-form"
 import { IconKeys } from "@/components/common/icons"
 import { checkIconKeys } from "@/components/common/icons"
 
-import { type NavItemProps } from "./types"
+import type { NavItemProps } from "./types"
 
 export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: FormRules<NavItemProps> } {
     const rules = reactive<FormRules<NavItemProps>>({

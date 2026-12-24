@@ -6,7 +6,7 @@
  * Description : 类型定义
  */
 
-import { type PostCountByMonth } from "@/api/post/getPostCountByMonth"
+import type { PostCountByMonth } from "@/api/post/getPostCountByMonth"
 
 export interface MonthArchiveData extends PostCountByMonth {
     year_month: string

@@ -13,7 +13,7 @@
 <script lang="ts" setup>
 import { reactive, ref } from "vue"
 
-import { type InsertAccountKeyRequest } from "@/api/accountKey/common"
+import type { InsertAccountKeyRequest } from "@/api/accountKey/common"
 import { insertAccountKeyAPI } from "@/api/accountKey/insert"
 import { nullPgSqlDateTime } from "@/api/common"
 import { ResponseCode } from "@/api/response"
@@ -22,7 +22,7 @@ import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 import { formatTime } from "../view/hooks"
 
 defineOptions({ name: "AddAccountKey" })

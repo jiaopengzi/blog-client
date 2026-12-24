@@ -9,9 +9,9 @@
 import type { FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { type Reactive, reactive, type Ref, watch } from "vue"
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { NotificationCategory, NotificationFormat, NotificationPushStatus, NotificationStatus } from "@/api/notification/common"
-import { type UserCountGroupByRole } from "@/api/user/getUserCountGroupByRole"
+import type { UserCountGroupByRole } from "@/api/user/getUserCountGroupByRole"
 import { RegexPatterns } from "@/utils/regexPatterns"
 
 import type { ViewForm } from "./types"

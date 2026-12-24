@@ -6,7 +6,7 @@
  * Description : 账号密钥共用内容
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import type { DataWithImg } from "@/components/common"
 
 // 插入账号密钥请求参数

@@ -6,7 +6,7 @@
  * Description : es 表单类型
  */
 
-import { type BaseConfigFormRef } from "@/components/common/base-config-form"
+import type { BaseConfigFormRef } from "@/components/common/base-config-form"
 
 export interface ESForm {
     addresses: string // 地址列表转成字符串使用逗号分隔

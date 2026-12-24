@@ -40,7 +40,7 @@ import { ref } from "vue"
 
 import type { IconKeys } from "@/components/common/icons"
 
-import { type TableRowCol } from "./types"
+import type { TableRowCol } from "./types"
 
 defineOptions({ name: "BarTable" })
 

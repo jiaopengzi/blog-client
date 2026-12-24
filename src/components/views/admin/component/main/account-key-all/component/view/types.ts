@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 
 export interface ViewForm {
     id?: string // ID

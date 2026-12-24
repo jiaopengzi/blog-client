@@ -8,7 +8,7 @@
 
 import { type ComputedRef, createApp, h } from "vue"
 
-import { type Product as KeyRes } from "@/api/order/create"
+import type { Product as KeyRes } from "@/api/order/create"
 import PayKey, { type PayKeyProps } from "@/components/common/pay-key"
 
 import { Attributes, Names } from "../customElements/constants"

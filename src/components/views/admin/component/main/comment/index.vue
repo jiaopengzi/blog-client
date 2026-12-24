@@ -107,7 +107,7 @@ import { type CommentResAdmin, CommentReviewCode, CommentStatusDisplay } from "@
 import { deleteCommentAdminAPI, type DeleteCommentRequest } from "@/api/comment/delete"
 import { viewCommentByAdminAPI, type ViewCommentByAdminRequest } from "@/api/comment/viewByAdmin"
 import { CommentStatusCode } from "@/api/post/common"
-import { type QueryParamsRecord } from "@/api/request"
+import type { QueryParamsRecord } from "@/api/request"
 import { ResponseCode } from "@/api/response"
 import type { User } from "@/api/user/getUsers"
 import type { TableImg } from "@/components/common"

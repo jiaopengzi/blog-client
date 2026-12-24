@@ -14,7 +14,7 @@
 import type { FormRules } from "element-plus"
 import { reactive, useTemplateRef } from "vue"
 
-import { type RedisNodeSetupRequest } from "@/api/setting/setup"
+import type { RedisNodeSetupRequest } from "@/api/setting/setup"
 import BaseConfigForm, { type BaseConfigFormRef, dbRules } from "@/components/common/base-config-form"
 
 defineOptions({ name: "RedisDatabaseForm" })

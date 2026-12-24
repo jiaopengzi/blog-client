@@ -37,7 +37,7 @@ import { useRouter } from "vue-router"
 
 import { CommentReviewCode } from "@/api/comment/common"
 import { StatsResKey, StatsResKeyDisplay } from "@/api/dashboard/common"
-import { type StatsRes } from "@/api/dashboard/stats"
+import type { StatsRes } from "@/api/dashboard/stats"
 import ChartCard from "@/components/common/chart-card"
 import { RouteNames } from "@/router"
 import { LocalStorageKey } from "@/stores/local"

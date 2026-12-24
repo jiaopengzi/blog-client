@@ -49,7 +49,7 @@ import { storeToRefs } from "pinia"
 import { computed } from "vue"
 
 import { CommentIsPostAuthorCode, CommentPinnedCode } from "@/api/comment/common"
-import { type UpdateCommentRequest } from "@/api/comment/update"
+import type { UpdateCommentRequest } from "@/api/comment/update"
 import { RoleName } from "@/api/permissionRole/role"
 import { CommentStatusCode } from "@/api/post/common"
 import CommentMarkdownPreview from "@/components/common/comment-markdown-preview"

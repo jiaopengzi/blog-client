@@ -61,7 +61,7 @@ import { useEventListener, useResizeObserver } from "@vueuse/core"
 import { storeToRefs } from "pinia"
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue"
 
-import { type PostTag as PostTagItem } from "@/api/postTag/view"
+import type { PostTag as PostTagItem } from "@/api/postTag/view"
 import MonthArchive from "@/components/common/month-archive"
 import { useGetData } from "@/components/hooks/useHome/api"
 import HotPost from "@/components/layout/aside/hot-post"

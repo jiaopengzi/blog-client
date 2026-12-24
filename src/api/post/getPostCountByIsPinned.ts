@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostType } from "./common"
+import type { PostType } from "./common"
 
 export interface PostCountByIsPinned {
     is_pinned: number // 是否置顶

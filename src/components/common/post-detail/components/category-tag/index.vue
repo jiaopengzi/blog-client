@@ -16,8 +16,8 @@
 import { storeToRefs } from "pinia"
 import { computed, type ComputedRef } from "vue"
 
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
 import { convert } from "@/api/setting/getAPPOption"
 import TagItemBase from "@/components/common/tag-item-base"
 import { useOptionsStore } from "@/stores/options"

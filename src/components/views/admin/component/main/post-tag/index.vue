@@ -62,7 +62,7 @@
 import { reactive } from "vue"
 
 import { deletePostTagAPI, type DeletePostTagRequest } from "@/api/postTag/delete"
-import { type PostTag } from "@/api/postTag/view"
+import type { PostTag } from "@/api/postTag/view"
 import { viewPostTagAPI } from "@/api/postTag/view"
 import type { PaginationRequest } from "@/api/request"
 import { ResponseCode } from "@/api/response"
@@ -75,7 +75,7 @@ import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 
 import AddTag from "./component/add"
 import EditTag from "./component/edit"
-import { type ViewForm } from "./component/view"
+import type { ViewForm } from "./component/view"
 
 defineOptions({ name: RouteNames.PostTag })
 

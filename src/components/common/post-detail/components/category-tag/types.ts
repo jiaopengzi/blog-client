@@ -6,9 +6,9 @@
  * Description : 分类和标签类型定义
  */
 
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
-import { type TagBase } from "@/components/common/tag-item-base"
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
+import type { TagBase } from "@/components/common/tag-item-base"
 
 export type CategoryTagProps = {
     categories: PostCategory[] // 文章分类

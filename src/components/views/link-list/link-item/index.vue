@@ -21,7 +21,7 @@
 <script lang="ts" setup>
 import { computed } from "vue"
 
-import { type LinkRes } from "@/api/link/common"
+import type { LinkRes } from "@/api/link/common"
 import AvatarInitials from "@/components/common/avatar-initials"
 
 import type { LinkItemProps } from "./types"

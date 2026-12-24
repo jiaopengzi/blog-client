@@ -79,7 +79,7 @@
 <script lang="ts" setup>
 import { InfoFilled } from "@element-plus/icons-vue"
 import Agreement from "@/components/views/admin/component/main/billing-center/component/agreement"
-import { type FormInstance, type FormRules } from "element-plus"
+import type { FormInstance, FormRules } from "element-plus"
 import { debounce } from "throttle-debounce"
 import { reactive, ref } from "vue"
 

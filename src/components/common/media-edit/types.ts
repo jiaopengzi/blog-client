@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type MediaShowProps } from "./media-show"
+import type { MediaShowProps } from "./media-show"
 
 export interface EditMediaProps extends MediaShowProps {
     editDialogVisible?: boolean // 编辑弹窗是否显示

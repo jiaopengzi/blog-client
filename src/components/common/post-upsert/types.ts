@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { CommentStatusCode, PayStrategy, PostStatusCode, PostType, type SimplePostVideoTocTree, type UpdateFields } from "@/api/post/common"
 import { RouteNames } from "@/router"
 

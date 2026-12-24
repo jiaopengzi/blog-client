@@ -8,7 +8,7 @@
 
 import { RouteNames } from "@/router"
 
-import { type PostUpsertProps } from "../post-upsert"
+import type { PostUpsertProps } from "../post-upsert"
 
 // url 查询参数的键
 export enum queryKey {

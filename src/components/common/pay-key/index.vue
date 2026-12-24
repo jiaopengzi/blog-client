@@ -31,14 +31,14 @@ import { computed, onBeforeMount, ref } from "vue"
 import type { AccountKeyRes } from "@/api/accountKey/common"
 import { accountKeyGetProductAPI } from "@/api/accountKey/getProduct"
 import { ProductType } from "@/api/order/common"
-import { type Product as KeyRes } from "@/api/order/create"
+import type { Product as KeyRes } from "@/api/order/create"
 import { ResponseCode } from "@/api/response"
 import { Names } from "@/customElements/constants"
 import { useCustomElementsDataCacheStore } from "@/stores/customElementsDataCache"
 import { fenToYuan } from "@/utils/amount"
 import { MessageUtil } from "@/utils/message"
 
-import { type PayKeyProps } from "./types"
+import type { PayKeyProps } from "./types"
 
 defineOptions({ name: "PayKey" })
 

@@ -22,15 +22,14 @@
         <p class="amount-info">
             订单总金额：<span class="amount">{{ fenToYuan(totalAmount, true) }}</span>，优惠金额：<span class="discount">{{
                 fenToYuan(totalAmount - computedFinal(totalAmount, items), true)
-            }}</span
-            >，最终支付金额：<span class="final-amount">{{ fenToYuan(computedFinal(totalAmount, items), true) }}</span>
+            }}</span>，最终支付金额：<span class="final-amount">{{ fenToYuan(computedFinal(totalAmount, items), true) }}</span>
         </p>
     </div>
 </template>
 
 <script lang="ts" setup>
 import { CouponDiscountType, CouponDiscountTypeDisplay } from "@/api/coupon/common"
-import { type CouponItemRes } from "@/api/order/common"
+import type { CouponItemRes } from "@/api/order/common"
 import { fenToYuan } from "@/utils/amount"
 
 defineOptions({ name: "CouponList" })

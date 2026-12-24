@@ -47,7 +47,7 @@ import { computed, type ComputedRef, nextTick } from "vue"
 import QrCode from "@/components/common/qr-code"
 import { waitForImagesLoaded } from "@/utils/img"
 
-import { type PosterPropsOptions } from "./types"
+import type { PosterPropsOptions } from "./types"
 
 // 标题区域内容宽度: 容器 320px - 左右 padding 各 24px = 272px
 // font-size 20px, CJK 字符约 20px 宽, 每行约 13.6 个视觉单位

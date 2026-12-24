@@ -9,8 +9,8 @@
 import { storeToRefs } from "pinia"
 import { type Reactive, type Ref, watch } from "vue"
 
-import { type ViewPostByIDRequest } from "@/api/post/viewByID"
-import { type QueryParamsOptions } from "@/api/request"
+import type { ViewPostByIDRequest } from "@/api/post/viewByID"
+import type { QueryParamsOptions } from "@/api/request"
 import { PostDetailType } from "@/components/common/post-detail"
 // Nuxt 适配: 仅需 queryKey 常量, 直接指向 types 文件 (避免引入 post-upsert 编辑器组件树)
 import { queryKey as queryKeyUpsert } from "@/components/common/post-upsert/types"

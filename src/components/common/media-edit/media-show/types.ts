@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type TableImg } from "@/components/common"
+import type { TableImg } from "@/components/common"
 
 export interface MediaShowProps {
     file_id: string // 文件ID

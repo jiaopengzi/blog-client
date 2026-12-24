@@ -6,10 +6,10 @@
  * Description : 通用分页请求
  */
 
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
-import { type PaginationRequest } from "@/api/request"
-import { type Pagination } from "@/api/response"
+import type { PaginationRequest } from "@/api/request"
+import type { Pagination } from "@/api/response"
 
 /**
  * 分页内容请求

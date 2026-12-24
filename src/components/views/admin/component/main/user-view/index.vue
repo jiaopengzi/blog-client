@@ -75,8 +75,8 @@
 <script lang="ts" setup>
 import { onBeforeMount, reactive, ref, watch } from "vue"
 
-import { type Role } from "@/api/permissionRole/role"
-import { type QueryParamsRecord } from "@/api/request"
+import type { Role } from "@/api/permissionRole/role"
+import type { QueryParamsRecord } from "@/api/request"
 import { ResponseCode } from "@/api/response"
 import { deleteUserAPI, type DeleteUserRequest } from "@/api/user/deleteUser"
 import { getUserCountGroupByRoleAPI, type UserCountGroupByRole } from "@/api/user/getUserCountGroupByRole"
@@ -90,7 +90,7 @@ import { usePermissionRoleStore } from "@/stores/permissionRole"
 import { formatTime } from "@/utils/dateTime"
 import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 import AddUser from "@/components/views/admin/component/main/user-view/component/add-user"
-import { type EditUserByAdminForm } from "@/components/views/admin/component/main/user-view/component/edit-user"
+import type { EditUserByAdminForm } from "@/components/views/admin/component/main/user-view/component/edit-user"
 import EditUser from "@/components/views/admin/component/main/user-view/component/edit-user"
 
 defineOptions({ name: RouteNames.UserView })

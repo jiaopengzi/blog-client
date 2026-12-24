@@ -22,7 +22,7 @@
 import type { FormRules } from "element-plus"
 import { reactive, useTemplateRef, watch } from "vue"
 
-import { type PgsqlSetupRequest } from "@/api/setting/setup"
+import type { PgsqlSetupRequest } from "@/api/setting/setup"
 import BaseConfigForm, { type BaseConfigFormRef, dbRules, prefixValidatorFunc } from "@/components/common/base-config-form"
 
 defineOptions({ name: "PgsqlDatabaseForm" })

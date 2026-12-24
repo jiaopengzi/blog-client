@@ -9,14 +9,14 @@
 import type { FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { reactive, type Ref } from "vue"
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { checkPostSlugAPI, type CheckPostSlugRequest } from "@/api/post/checkPostSlug"
 import { checkPostSlugExcludingIDAPI, type CheckPostSlugExcludingIDRequest } from "@/api/post/checkPostSlugExcludingID"
 import { CommentStatusCode, PostStatusCode, type SimplePostVideoTocTree } from "@/api/post/common"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { RegexPatterns } from "@/utils/regexPatterns"
 
-import { type UpsertPostForm } from "./types"
+import type { UpsertPostForm } from "./types"
 
 // 表单验证选项
 interface FormValidationOptions {

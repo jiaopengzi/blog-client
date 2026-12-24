@@ -9,7 +9,7 @@
 import { acceptHMRUpdate, defineStore } from "pinia"
 
 import type { AccountKeyRes } from "@/api/accountKey/common"
-import { type MembershipRes } from "@/api/membership/common"
+import type { MembershipRes } from "@/api/membership/common"
 import { Names } from "@/customElements/constants"
 
 // 自定义元素数据类型

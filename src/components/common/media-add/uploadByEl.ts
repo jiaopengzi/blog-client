@@ -6,7 +6,7 @@
  * Description : 使用 Element Plus 的上传组件上传文件
  */
 
-import { type UploadRequestOptions } from "element-plus"
+import type { UploadRequestOptions } from "element-plus"
 
 import type { FileAllowed } from "@/api/upload/getUploadFileRequirements"
 import { MultiThreadSplitter, UploadController, UploadControllerEvents, type UploadFileSuccessInfo } from "@/utils/chunkUpload"

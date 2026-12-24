@@ -6,7 +6,7 @@
  * Description : 获取用户列表
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { type PaginationRequest, request, routerGroup } from "@/api/request"
 import { type Pagination, type Res, ResponseCode, type ResPromise } from "@/api/response"
 import type { DataWithImg } from "@/components/common"

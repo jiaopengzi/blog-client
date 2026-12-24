@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostResCommon } from "./common"
+import type { PostResCommon } from "./common"
 
 // 查看热门文章
 export function viewHotPostAPI(): ResPromise<Res<PostResCommon[]>> {

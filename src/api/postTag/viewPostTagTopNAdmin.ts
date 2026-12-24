@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostTag } from "./view"
+import type { PostTag } from "./view"
 
 export function viewPostTagTopNAdminAPI(): ResPromise<Res<PostTag[]>> {
     const urlStr = routerGroup + "/post-tag/view-top-n-admin"

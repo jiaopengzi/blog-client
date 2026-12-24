@@ -13,7 +13,7 @@ import { ResponseCode } from "@/api/response"
 import { createCustomLoaderClass } from "@/pkg/hls"
 
 import { PlayerStateManager } from "../state"
-import { type PlayerState, type PlayLevelLabel } from "../types"
+import type { PlayerState, PlayLevelLabel } from "../types"
 import { getVideoQualityLabel } from "../utils"
 
 const managerShowError = (manager: PlayerStateManager, msg: string) => {

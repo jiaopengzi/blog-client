@@ -9,7 +9,7 @@
 import { request, routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type PostResByID } from "./common"
+import type { PostResByID } from "./common"
 
 export interface ViewPostByIDRequest {
     post_id: string // 文章 ID

@@ -7,10 +7,10 @@
  */
 
 import type { FormInstance } from "element-plus"
-import { type Reactive, type Ref } from "vue"
-import { type Router } from "vue-router"
+import type { Reactive, Ref } from "vue"
+import type { Router } from "vue-router"
 
-import { type InsertPostRequest } from "@/api/post/common"
+import type { InsertPostRequest } from "@/api/post/common"
 import { insertPostAPI } from "@/api/post/insert"
 import { ResponseCode } from "@/api/response"
 import { RouteNames } from "@/router"

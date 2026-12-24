@@ -43,7 +43,7 @@ import PowerBi from "@/components/common/power-bi/index.vue"
 import VideoPlayer, { type PlayerState } from "@/components/player"
 import { Names } from "@/customElements/constants"
 import { parseHtmlToContentParts } from "@/customElements/parseHtml"
-import { type PowerBIState } from "@/customElementsMount/PowerBI"
+import type { PowerBIState } from "@/customElementsMount/PowerBI"
 import { useUserStore } from "@/stores/user"
 import { RouteNames } from "@/router/types"
 

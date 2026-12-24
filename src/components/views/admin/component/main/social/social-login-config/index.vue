@@ -49,7 +49,7 @@ import type { FormInstance, FormRules } from "element-plus"
 import { computed, reactive, ref, useTemplateRef, watch } from "vue"
 
 import { SocialLoginDisplay, SocialLoginType } from "@/api/common"
-import { type LoginConfig } from "@/api/setting/getSocialLogin"
+import type { LoginConfig } from "@/api/setting/getSocialLogin"
 
 defineOptions({ name: "SocialLoginConfig" })
 

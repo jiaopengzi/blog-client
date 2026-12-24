@@ -42,7 +42,7 @@
 import { onBeforeMount, reactive } from "vue"
 import { useRouter } from "vue-router"
 
-import { type ViewLinkRequest } from "@/api/link/view"
+import type { ViewLinkRequest } from "@/api/link/view"
 import { useParams } from "@/components/hooks/useParams"
 import { RouteNames } from "@/router"
 import { useDevice } from "@/components/hooks/useDevice"

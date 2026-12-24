@@ -6,8 +6,8 @@
  * Description : 编辑器选项
  */
 
-import { type Completion } from "@codemirror/autocomplete"
-import { type Extension } from "@codemirror/state"
+import type { Completion } from "@codemirror/autocomplete"
+import type { Extension } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 
 import type { MarkdownRulesConfig } from "./extension/mdlint/types"

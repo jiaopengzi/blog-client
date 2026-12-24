@@ -54,7 +54,7 @@ import { reactive, ref, toRaw, useTemplateRef, watch } from "vue"
 
 import ImageInput from "@/components/common/image-input"
 
-import { type CarouselItem } from "./types"
+import type { CarouselItem } from "./types"
 
 defineOptions({ name: "CarouselManage" })
 

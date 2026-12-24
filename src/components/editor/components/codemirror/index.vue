@@ -13,7 +13,7 @@
 <script lang="ts" setup>
 import "@/assets/scss/codemirror.scss"
 
-import { type Extension } from "@codemirror/state"
+import type { Extension } from "@codemirror/state"
 import type { ViewUpdate } from "@codemirror/view"
 import { computed, type ComputedRef, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from "vue"
 
@@ -25,7 +25,7 @@ import { EditorView } from "@codemirror/view"
 import { completionCompartment, unifiedCompletion } from "@/pkg/codemirror/extension/completion"
 import { getTheme, Theme, themeCompartment, ThemeMode } from "@/pkg/codemirror/extension/theme"
 import { applyVimMappings, createVimExtension, vimModeCompartment } from "@/pkg/codemirror/extension/vim"
-import { type DefaultSetupOptions } from "@/pkg/codemirror/options"
+import type { DefaultSetupOptions } from "@/pkg/codemirror/options"
 import { createDefaultSetup } from "@/pkg/codemirror/setup"
 import { notifyVimModeChange, resolveVimModeName, syncVimModeWithIme, type VimModeChangeEvent, type VimModeName } from "../../utils/vim-ime"
 

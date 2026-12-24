@@ -137,7 +137,7 @@
 <script lang="ts" setup>
 import "vue3-emoji-picker/css"
 
-import { type Extension } from "@codemirror/state"
+import type { Extension } from "@codemirror/state"
 import { ElMessage } from "element-plus"
 import { storeToRefs } from "pinia"
 import { debounce } from "throttle-debounce"

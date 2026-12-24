@@ -58,7 +58,7 @@ import { storeToRefs } from "pinia"
 import { computed } from "vue"
 
 import { getPostDisplayTime, type PostResPagination, PostStatusCode } from "@/api/post/common"
-import { type PostCategory } from "@/api/postCategory/view"
+import type { PostCategory } from "@/api/postCategory/view"
 import PostMeta, { type PostMetaProps } from "@/components/common/post-meta"
 import PostThumbnail from "@/components/common/post-thumbnail"
 import { DeviceType, useDeviceStore } from "@/stores/device"

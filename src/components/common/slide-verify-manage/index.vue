@@ -45,7 +45,7 @@ import { reactive, ref, toRaw, useTemplateRef, watch } from "vue"
 
 import ImageInput from "@/components/common/image-input"
 
-import { type SlideVerifyImgItem } from "./types"
+import type { SlideVerifyImgItem } from "./types"
 
 defineOptions({ name: "SlideVerifyManage" })
 

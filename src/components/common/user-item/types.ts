@@ -7,7 +7,7 @@
  */
 
 import { CommentIsPostAuthorCode } from "@/api/comment/common"
-import { type User } from "@/api/user/getUserInfo"
+import type { User } from "@/api/user/getUserInfo"
 
 export interface UserProps {
     user: User // 用户信息

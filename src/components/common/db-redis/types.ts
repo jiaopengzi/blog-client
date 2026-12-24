@@ -6,7 +6,7 @@
  * Description : redis 数据库配置表单类型定义
  */
 
-import { type BaseConfigFormRef } from "@/components/common/base-config-form"
+import type { BaseConfigFormRef } from "@/components/common/base-config-form"
 
 export interface RedisDatabaseFormRef extends HTMLElement {
     root: HTMLElement

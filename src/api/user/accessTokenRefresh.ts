@@ -20,7 +20,7 @@ import { resolveApiBase } from "@/api/request/base"
 import { routerGroup } from "@/api/request"
 import type { Res, ResPromise } from "@/api/response"
 
-import { type AccessTokenResponse } from "./common"
+import type { AccessTokenResponse } from "./common"
 
 // 刷新访问令牌
 export async function accessTokenRefreshAPI(): ResPromise<Res<AccessTokenResponse>> {

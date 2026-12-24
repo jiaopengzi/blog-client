@@ -7,14 +7,14 @@
  */
 
 import type { FormInstance } from "element-plus" // 需要全部安装 npm i element-plus -S
-import { type Reactive, type Ref } from "vue"
+import type { Reactive, Ref } from "vue"
 import { useRoute, type Router } from "vue-router"
 
 import { CommentStatusCode, PostType, type UpdatePostRequest } from "@/api/post/common"
 import { updatePostAPI } from "@/api/post/update"
 import { viewPostByIDAdminAPI, type ViewPostByIDRequest } from "@/api/post/viewByIDAdmin"
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
 import { ResponseCode } from "@/api/response"
 import type { SwitchItem } from "@/components/common/switch-group"
 import { EditorStateManager } from "@/components/editor"

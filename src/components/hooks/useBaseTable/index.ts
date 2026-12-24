@@ -10,7 +10,7 @@ import { onBeforeMount, type Reactive, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
 import type { StreamsStatusRes } from "@/api/helper/getStreamIDsStatus"
-import { type PaginationRequest, type QueryParamsOptions } from "@/api/request"
+import type { PaginationRequest, QueryParamsOptions } from "@/api/request"
 import { getEmptyPagination, handleResErr, type Pagination, type Res, ResponseCode, type ResPromise } from "@/api/response"
 import type { TableImg } from "@/components/common"
 import { type FormatTableData, formatTableData, type TableData } from "@/components/common/base-table"

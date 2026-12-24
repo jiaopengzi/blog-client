@@ -11,7 +11,7 @@
 </template>
 
 <script lang="ts" setup>
-import { type HeadProps } from "./types"
+import type { HeadProps } from "./types"
 
 defineOptions({ name: "HeadTag" })
 

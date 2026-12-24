@@ -8,7 +8,7 @@
 
 import { ref } from "vue"
 
-import { type HeadingObject } from "@/components/editor/components/preview"
+import type { HeadingObject } from "@/components/editor/components/preview"
 
 export function useHeading() {
     const updateHeadingFlag = ref(false)

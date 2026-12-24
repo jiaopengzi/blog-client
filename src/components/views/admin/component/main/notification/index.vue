@@ -114,7 +114,7 @@ import {
 } from "@/api/notification/common"
 import { deleteNotificationAPI, type DeleteNotificationRequest } from "@/api/notification/delete"
 import { viewNotificationAPI, type ViewNotificationRequest } from "@/api/notification/view"
-import { type QueryParamsRecord } from "@/api/request"
+import type { QueryParamsRecord } from "@/api/request"
 import { ResponseCode } from "@/api/response"
 import { MsgType } from "@/components/common"
 import type { TableColumn, TableData } from "@/components/common/base-table"
@@ -129,7 +129,7 @@ import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 
 import AddNotification from "./component/add"
 import EditNotification from "./component/edit"
-import { type ViewForm } from "./component/view"
+import type { ViewForm } from "./component/view"
 import { useHeader } from "./hooks"
 import { groupList, type GroupType, type NotificationCountGroupItem, queryKey } from "./types"
 

@@ -13,13 +13,13 @@
 <script lang="ts" setup>
 import { ref } from "vue"
 
-import { type UpdateMembershipRequest } from "@/api/membership/common"
+import type { UpdateMembershipRequest } from "@/api/membership/common"
 import { updateMembershipAPI } from "@/api/membership/update"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "EditMembership" })
 

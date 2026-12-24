@@ -6,13 +6,13 @@
  * Description : 数据库 hooks
  */
 
-import { type Reactive, type Ref } from "vue"
+import type { Reactive, Ref } from "vue"
 
 import { handleResErr, type Res, ResponseCode, type ResPromise } from "@/api/response"
 import type { ESSetupRequest, PgsqlSetupRequest, SetupRequest } from "@/api/setting/setup"
 import type { ElasticsearchFormRef, ESForm } from "@/components/common/db-es"
-import { type PgsqlDatabaseFormRef } from "@/components/common/db-pgsql"
-import { type RedisDatabaseFormRef } from "@/components/common/db-redis"
+import type { PgsqlDatabaseFormRef } from "@/components/common/db-pgsql"
+import type { RedisDatabaseFormRef } from "@/components/common/db-redis"
 import { useRestart } from "@/components/hooks/useRestart"
 import { MessageUtil } from "@/utils/message"
 

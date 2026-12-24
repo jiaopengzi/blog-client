@@ -9,7 +9,7 @@
 import { useMagicKeys } from "@vueuse/core"
 import { storeToRefs } from "pinia"
 import { computed, onMounted, type Ref, watch } from "vue"
-import { type EmojiExt } from "vue3-emoji-picker"
+import type { EmojiExt } from "vue3-emoji-picker"
 
 import type { IconKeys } from "@/components/common/icons"
 import { useWebFullscreen } from "@/components/hooks/useWebFullscreen"

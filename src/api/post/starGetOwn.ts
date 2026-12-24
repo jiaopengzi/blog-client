@@ -8,9 +8,9 @@
 
 import { type PaginationRequest, request, routerGroup } from "@/api/request"
 import type { Pagination, Res, ResPromise } from "@/api/response"
-import { type DataWithImg } from "@/components/common" // 图片填充方式
+import type { DataWithImg } from "@/components/common" // 图片填充方式
 
-import { type PostStatusCode } from "./common"
+import type { PostStatusCode } from "./common"
 
 // 文章
 export interface PostStarRes extends DataWithImg {

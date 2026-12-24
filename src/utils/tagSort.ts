@@ -6,8 +6,10 @@
  * Description : 标签与分类排序工具
  */
 
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
+// 必须整句 import type: verbatimModuleSyntax 下 import { type X } 会保留为副作用导入,
+// 使纯计算工具在运行时加载请求层 (纯 Node 测试项目无 #imports 别名, 会直接解析失败).
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
 
 export type PostTaxonomy = PostCategory | PostTag
 

@@ -137,7 +137,7 @@
 import type { FormInstance, FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { onBeforeMount, reactive, ref, toRef, useTemplateRef, watch } from "vue"
 
-import { type Role } from "@/api/permissionRole/role"
+import type { Role } from "@/api/permissionRole/role"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { setAvatarAPI, type SetAvatarRequest } from "@/api/upload/setAvatar"
 import { editUserInfoByAdminAPI, type EditUserInfoByAdminRequest } from "@/api/user/editUserInfoByAdmin"

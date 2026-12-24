@@ -6,12 +6,12 @@
  * Description : 文章共用内容 (类型/枚举/展示与校验工具)
  */
 
-import { type PgSqlDateTime } from "@/api/common"
-import { type PostCategory } from "@/api/postCategory/view"
-import { type PostTag } from "@/api/postTag/view"
-import { type User } from "@/api/user/getUserInfo"
-import { type DataWithImg } from "@/components/common" // 图片填充方式
-import { type MediaTypes } from "@/components/player/types"
+import type { PgSqlDateTime } from "@/api/common"
+import type { PostCategory } from "@/api/postCategory/view"
+import type { PostTag } from "@/api/postTag/view"
+import type { User } from "@/api/user/getUserInfo"
+import type { DataWithImg } from "@/components/common" // 图片填充方式
+import type { MediaTypes } from "@/components/player/types"
 
 export enum PostType {
     Post = "post", // 文章

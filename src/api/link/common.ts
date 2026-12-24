@@ -6,7 +6,7 @@
  * Description : 链接共用内容
  */
 
-import { type DataWithImg } from "@/components/common" // 图片填充方式
+import type { DataWithImg } from "@/components/common" // 图片填充方式
 
 // 链接状态
 export enum LinkStatusCode {

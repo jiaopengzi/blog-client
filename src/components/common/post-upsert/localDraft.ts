@@ -6,7 +6,7 @@
  * Description : 文章编辑器本地草稿存储工具
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { PostType, type SimplePostVideoTocTree } from "@/api/post/common"
 import { LocalStorageKey } from "@/stores/local"
 import { loadLocalStorageRecord, removeLocalStorageJson, saveLocalStorageJson } from "@/utils/localStorageJson"

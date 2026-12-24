@@ -14,13 +14,13 @@
 import { reactive, ref } from "vue"
 
 import { CouponDiscountType, CouponStackable, CouponStatus } from "@/api/coupon/common"
-import { type InsertCouponRequest } from "@/api/coupon/common"
+import type { InsertCouponRequest } from "@/api/coupon/common"
 import { insertCouponAPI } from "@/api/coupon/insert"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { MessageUtil } from "@/utils/message"
 
 import View from "../view"
-import { type ViewForm } from "../view"
+import type { ViewForm } from "../view"
 
 defineOptions({ name: "AddCoupon" })
 

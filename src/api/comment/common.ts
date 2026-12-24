@@ -7,8 +7,8 @@
  */
 
 import { CommentStatusCode, PostStatusCode } from "@/api/post/common"
-import { type User } from "@/api/user/getUserInfo"
-import { type DataWithImg } from "@/components/common" // 图片填充方式
+import type { User } from "@/api/user/getUserInfo"
+import type { DataWithImg } from "@/components/common" // 图片填充方式
 
 // 评论状态
 export enum CommentReviewCode {

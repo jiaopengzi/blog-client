@@ -8,7 +8,7 @@
 
 import { CouponDiscountType } from "@/api/coupon/common"
 import { PayType, RefundStatus, TradeState } from "@/api/pay/common"
-import { type User } from "@/api/user/getUserInfo"
+import type { User } from "@/api/user/getUserInfo"
 import type { DataWithImg } from "@/components/common"
 
 // 订单状态

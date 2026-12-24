@@ -6,7 +6,7 @@
  * Description : 类型
  */
 
-import { type Reactive } from "vue"
+import type { Reactive } from "vue"
 
 import type { FFmpeg, Local, OSS } from "@/api/setting/getUpload"
 import type { PgsqlSetupRequest, RedisNodeSetupRequest } from "@/api/setting/setup"

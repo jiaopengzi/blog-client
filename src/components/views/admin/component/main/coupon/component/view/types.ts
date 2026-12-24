@@ -6,7 +6,7 @@
  * Description : 优惠券展示组件的类型定义
  */
 
-import { type PgSqlDateTime } from "@/api/common"
+import type { PgSqlDateTime } from "@/api/common"
 import { CouponDiscountType, CouponStackable, CouponStatus } from "@/api/coupon/common"
 
 export interface ViewForm {

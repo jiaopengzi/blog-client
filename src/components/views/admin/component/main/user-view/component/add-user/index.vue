@@ -64,7 +64,7 @@
 import type { FormInstance, FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
 import { reactive, ref, toRef, useTemplateRef } from "vue"
 
-import { type Role } from "@/api/permissionRole/role"
+import type { Role } from "@/api/permissionRole/role"
 import { ResponseCode } from "@/api/response"
 import type { AddUserRequest } from "@/api/user/addUser"
 import { AddUserAPI } from "@/api/user/addUser"

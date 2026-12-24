@@ -65,7 +65,7 @@
 import { storeToRefs } from "pinia"
 import { onMounted, type Reactive, reactive, ref, watch } from "vue"
 
-import { type ViewPostRequest } from "@/api/post/view"
+import type { ViewPostRequest } from "@/api/post/view"
 import type { PostResPagination } from "@/api/post/common"
 import type { Pagination } from "@/api/response"
 import { getEmptyPagination } from "@/api/response"
