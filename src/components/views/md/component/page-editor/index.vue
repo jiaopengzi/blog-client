@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : /md 页面编辑器组件, 封装 Markdown 编辑器实例并提供必要的样式和接口
+ * Description : /md 页面编辑器, 粘贴和导入的图片均使用本地存储
 -->
 
 <!--
@@ -22,6 +22,7 @@
             :placeholder-text="placeholderText"
             :theme="theme"
             :image-upload-handler="localImageUploadHandler"
+            use-local-images
         />
     </div>
 </template>

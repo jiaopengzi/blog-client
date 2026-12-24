@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 文件分片上传
+ * Description : 文件分片上传, Worker 异常回传与签名 URL 上传完成确认
  */
 
 import type { ChunkMetadataWithoutFileId } from "@/api/upload/chunk"
@@ -114,8 +114,11 @@ export abstract class ChunkSplitter extends EventEmitter<ChunkSplitterEvents> {
         return this.file.slice(chunk.start, chunk.end)
     }
 
-    // 分片文件
-    split = () => {
+    /**
+     * 分片计算期间通过事件持续派发可上传的分片.
+     * @returns 全部分片计算完成时兑现, 任一 Worker 失败时拒绝.
+     */
+    split = async (): Promise<void> => {
         if (this.hasSplit) {
             return
         }
@@ -137,11 +140,11 @@ export abstract class ChunkSplitter extends EventEmitter<ChunkSplitterEvents> {
         }
 
         emitter.on(FileUploadEvents.CHUNKS, chunksHandler) // 监听chunks事件
-        this.calcHash(this.chunks, emitter) // 计算每一个分片的hash
+        await this.calcHash(this.chunks, emitter) // 计算每一个分片的 hash
     }
 
     // 计算每一个分片的hash
-    abstract calcHash(chunks: Chunk[], emitter: EventEmitter<FileUploadEvents>): void
+    abstract calcHash(chunks: Chunk[], emitter: EventEmitter<FileUploadEvents>): Promise<void>
 
     // 分片完成后一些需要销毁的工作
     abstract dispose(): void
@@ -333,7 +336,7 @@ export class UploadController extends EventEmitter<UploadControllerEvents> {
      * 初始化上传控制器并启动上传流程.
      * @param isEncrypt 是否加密上传.
      * @param isFree 是否使用免费上传策略.
-     * @returns 初始化完成后返回 Promise.
+     * @returns 分片调度启动或签名上传结束后返回 Promise. 上传完成与失败通过 END 和 ERROR 通知调用方.
      * @throws 当上传前确认未返回文件 ID 时抛出错误.
      */
     init = async (isEncrypt: boolean, isFree: boolean) => {
@@ -380,33 +383,23 @@ export class UploadController extends EventEmitter<UploadControllerEvents> {
 
         // 如果签名 URL 存在, 直接使用签名 URL 上传, 不使用分片上传
         if (this.uploadFileInfo.upload_strategy.signed_url) {
-            this.requestStrategy
-                .uploadFileBySignedUrl(
+            try {
+                // 进度四舍五入后可能多次达到 100%, 也可能省略. PUT 成功后才能确认一次.
+                await this.requestStrategy.uploadFileBySignedUrl(
                     this.file,
                     this.uploadFileInfo.upload_strategy.signed_url,
                     this.uploadFileInfo.upload_strategy.signed_headers || {},
-                    (percent) => {
-                        this.emit(UploadControllerEvents.PROGRESS, percent / UPLOAD_PROGRESS_100) // 上传进度
-                        if (percent === UPLOAD_PROGRESS_100) {
-                            this.requestStrategy
-                                .confirmAfterUploadBySignedUrl({
-                                    file_id: this.uploadFileInfo?.id?.toString() || "",
-                                })
-                                .then(async (res) => {
-                                    if (res.data.code === ResponseCode.ConfirmAfterUploadBySignedUrlSuccess) {
-                                        // 上传完成
-                                        await this.handleUploadCompletion()
-                                    } else {
-                                        const errorMsg = res.data.msg || "Failed to confirm after upload by signed url."
-                                        this.emit(UploadControllerEvents.ERROR, new Error(errorMsg))
-                                    }
-                                })
-                        }
-                    },
+                    (percent) => this.emit(UploadControllerEvents.PROGRESS, percent / UPLOAD_PROGRESS_100),
                 )
-                .catch((error) => {
-                    this.emit(UploadControllerEvents.ERROR, error) // 上传错误
-                })
+                const res = await this.requestStrategy.confirmAfterUploadBySignedUrl({ file_id: this.uploadFileInfo.id })
+                if (res.data.code !== ResponseCode.ConfirmAfterUploadBySignedUrlSuccess) {
+                    throw new Error(res.data.msg || "Failed to confirm after upload by signed url.")
+                }
+                await this.handleUploadCompletion()
+            } catch (error) {
+                // 确认和取 URL 的网络异常也要结束上传, 让编辑器和媒体队列能继续操作.
+                this.emit(UploadControllerEvents.ERROR, error)
+            }
             return
         }
 
@@ -424,7 +417,7 @@ export class UploadController extends EventEmitter<UploadControllerEvents> {
         // 分片事件监听
         this.chunkSplitter.on(ChunkSplitterEvents.CHUNKS, this.handleChunks.bind(this))
         // 开始分片
-        this.chunkSplitter.split()
+        this.chunkSplitter.split().catch((error) => this.emit(UploadControllerEvents.ERROR, error))
         this.emit(UploadControllerEvents.START)
     }
 

@@ -3,10 +3,11 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 编辑器 Markdown 单文件导出入口及浏览器下载资源生命周期.
+ * Description : 编辑器 Markdown 单文件下载和本地图片目录导出.
  */
 
 export { buildMarkdownExport, normalizeExportTitle } from "./markdown"
+export { saveMarkdownDirectory } from "./directory"
 
 /**
  * downloadExport 下载生成的文件, 延迟释放 URL 以兼容浏览器异步接管下载.

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : /md 页本地图片存储、渲染引用与只读导出工具 (IndexedDB + blob URL + 存储配额策略)
+ * Description : /md 页本地图片存储, 批量导入, 渲染引用与只读导出 (IndexedDB + blob URL + 存储配额策略)
  */
 
 /**
@@ -56,6 +56,8 @@ interface LocalImageRecord {
     blob: Blob
     type: string
     createdAt: number
+    // 仅导入的相对路径图片需要保留目录. 旧记录和粘贴图片没有此字段, 无需升级对象存储.
+    relativePath?: string
 }
 
 /** 本地图片库用量统计 */
@@ -184,6 +186,73 @@ export async function putLocalImage(file: File): Promise<string> {
 }
 
 /**
+ * storeImportedImages 在同一读写事务中核对全库配额并写入本批图片, 事务提交后才向预览公开引用.
+ * 导入可能因正文变化而取消, 不执行粘贴时的强制回收, 避免误删旧草稿或撤销历史需要的图片.
+ * @param files - 已解析并去重的图片, 按首次引用顺序排列.
+ * @param isCurrent - 确认编辑器仍在且正文仍是导入开始时的快照.
+ * @param relativePaths - 导出时可复用的相对路径, 与 files 一一对应, 内嵌图片可留空.
+ * @returns 与 files 同序的 md-img: 引用. 配额不足, 写入失败或导入取消时抛错.
+ */
+export async function storeImportedImages(files: File[], isCurrent: () => boolean, relativePaths?: (string | undefined)[]): Promise<string[]> {
+    if (!files.length) return []
+    const pending: { id: string; url: string }[] = []
+    const cancelled = new Error("当前内容已发生变化，请重新导入")
+
+    try {
+        const db = await openDatabase()
+        await new Promise<void>((resolve, reject) => {
+            const transaction = db.transaction(STORE_NAME, "readwrite")
+            const store = transaction.objectStore(STORE_NAME)
+            // add 成功后仍可能因磁盘配额不足导致事务整体回滚, 必须等待 complete.
+            transaction.addEventListener("complete", () => resolve())
+            transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("本地图片保存失败，请检查浏览器存储空间")))
+            const request = store.getAll() as IDBRequest<LocalImageRecord[]>
+            request.addEventListener("success", () => {
+                try {
+                    if (!isCurrent()) throw cancelled
+                    const usage = getImageUsage(request.result)
+                    // 全批预检通过才创建 URL 和排队写入, 避免临近上限时白存大量图片.
+                    for (const file of files) {
+                        const reason = checkLocalImagePolicy(file.size, usage)
+                        if (reason) throw new Error(reason)
+                        usage.count++
+                        usage.totalBytes += file.size
+                    }
+                    for (const [index, file] of files.entries()) {
+                        const id = createLocalImageId()
+                        const record: LocalImageRecord = { id, blob: file, type: file.type, createdAt: Date.now(), relativePath: relativePaths?.[index] }
+                        pending.push({ id, url: URL.createObjectURL(file) })
+                        // add 遇到主键冲突时中止整个事务, 不覆盖库中的原图片.
+                        store.add(record)
+                    }
+                } catch (error) {
+                    transaction.abort()
+                    reject(error)
+                }
+            })
+        })
+        if (!isCurrent()) {
+            // 落盘期间用户仍可编辑正文. 已提交的事务无法 abort, 仅撤回本次写入的主键.
+            await new Promise<void>((resolve, reject) => {
+                const transaction = db.transaction(STORE_NAME, "readwrite")
+                transaction.addEventListener("complete", () => resolve())
+                transaction.addEventListener("abort", () => reject(new Error("导入已取消，请清理未引用的图片")))
+                const store = transaction.objectStore(STORE_NAME)
+                for (const { id } of pending) store.delete(id)
+            })
+            throw cancelled
+        }
+    } catch (error) {
+        for (const { url } of pending) URL.revokeObjectURL(url)
+        if ((error as DOMException)?.name === "QuotaExceededError") throw new Error("浏览器存储空间不足，请清理不再使用的图片后重试", { cause: error })
+        throw error
+    }
+
+    for (const { id, url } of pending) registerLocalImageUrl(id, url)
+    return pending.map(({ id }) => LOCAL_IMAGE_URL_PREFIX + id)
+}
+
+/**
  * getAllLocalImages 读取本地图片库全部记录.
  * @returns 记录数组, 读取失败时抛出异常.
  */
@@ -192,16 +261,25 @@ export function getAllLocalImages(): Promise<LocalImageRecord[]> {
 }
 
 /**
- * getLocalImageBlob 按引用读取原始图片, 导出不依赖可能已过期的 blob URL 或触发垃圾回收.
+ * getLocalImageRecord 按引用读取原始图片与导入路径, 导出不依赖可能已过期的 blob URL 或触发垃圾回收.
  * @param id - Markdown 中的本地图片 id.
- * @returns 原始图片 Blob; 记录缺失或数据库不可用时抛错, 避免静默导出破图.
+ * @returns 原始图片记录. 记录缺失或数据库不可用时抛错, 避免静默导出破图.
  */
-export async function getLocalImageBlob(id: string): Promise<Blob> {
+export async function getLocalImageRecord(id: string): Promise<LocalImageRecord> {
     const record = await withStore("readonly", (store) => store.get(id) as IDBRequest<LocalImageRecord | undefined>)
     if (!record?.blob) {
         throw new Error(`本地图片不存在: ${id}, 请恢复图片后重试`)
     }
-    return record.blob
+    return record
+}
+
+/**
+ * getLocalImageBlob 按引用读取原始图片.
+ * @param id - Markdown 中的本地图片 id.
+ * @returns 原始图片 Blob. 记录缺失或数据库不可用时抛错.
+ */
+export async function getLocalImageBlob(id: string): Promise<Blob> {
+    return (await getLocalImageRecord(id)).blob
 }
 
 /**
@@ -213,17 +291,21 @@ export function deleteLocalImage(id: string): Promise<undefined> {
     return withStore("readwrite", (store) => store.delete(id))
 }
 
+/** 导入和已有用量面板共用同一计数规则, 导入按事务内快照累计. */
+function getImageUsage(records: LocalImageRecord[]): LocalImageUsage {
+    return {
+        count: records.length,
+        totalBytes: records.reduce((sum, record) => sum + (record.blob.size || 0), 0),
+    }
+}
+
 /**
  * getLocalImageUsage 统计本地图片库当前用量.
  * @returns 数量与总字节数, 读取失败时返回零值 (存储不可用时按空库处理, 不阻塞粘贴路径).
  */
 export async function getLocalImageUsage(): Promise<LocalImageUsage> {
     try {
-        const records = await getAllLocalImages()
-        return {
-            count: records.length,
-            totalBytes: records.reduce((sum, record) => sum + (record.blob.size || 0), 0),
-        }
+        return getImageUsage(await getAllLocalImages())
     } catch (error) {
         console.warn("统计本地图片用量失败", error)
         return { count: 0, totalBytes: 0 }
@@ -234,11 +316,11 @@ export async function getLocalImageUsage(): Promise<LocalImageUsage> {
  * checkLocalImagePolicy 校验待存图片是否满足存储配额策略 (纯函数, 便于单测).
  * @param fileSize - 待存图片字节数.
  * @param usage - 当前库用量.
- * @returns 拒绝原因文案, 满足策略时返回 null.
+ * @returns 粘贴或导入共用的拒绝原因文案, 满足策略时返回 null.
  */
 export function checkLocalImagePolicy(fileSize: number, usage: LocalImageUsage): string | null {
     if (fileSize > MAX_LOCAL_IMAGE_SINGLE_BYTES) {
-        return `单张图片不能超过 ${formatLocalImageBytes(MAX_LOCAL_IMAGE_SINGLE_BYTES)}, 请压缩后再粘贴`
+        return `单张图片不能超过 ${formatLocalImageBytes(MAX_LOCAL_IMAGE_SINGLE_BYTES)}, 请压缩后重试`
     }
     if (usage.count + 1 > MAX_LOCAL_IMAGE_COUNT) {
         return `本地图片数量已达上限 (${MAX_LOCAL_IMAGE_COUNT} 张), 请先清理不再使用的图片`

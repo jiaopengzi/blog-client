@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 编辑器, 支持文章 Markdown 导入与内嵌本地图片导出
+ * Description : 编辑器, 区分 Markdown 导入时的本地存储和文章上传, 仅对网络和站内图片提示加载失败
 -->
 
 <template>
@@ -27,7 +27,12 @@
                 @toolbar-height="updateMdContainerStyle"
             >
                 <template #file-transfer>
-                    <FileTransfer v-if="state.mode === 'post'" :markdown="state.editorContent" @import="replaceContent" />
+                    <FileTransfer
+                        v-if="state.mode === 'post'"
+                        :markdown="state.editorContent"
+                        :upload-image="useLocalImages ? undefined : imageUploadHandler"
+                        @import="importContent"
+                    />
                 </template>
             </Toolbar>
         </div>
@@ -90,7 +95,7 @@
             />
 
             <!-- 预览 -->
-            <div class="md-preview md-container-item" v-show="state.previewShow">
+            <div class="md-preview md-container-item" v-show="state.previewShow" @error.capture="handleImportedImageError">
                 <HtmlPreview
                     ref="htmlPreviewRef"
                     :html="state.html"
@@ -133,6 +138,7 @@
 import "vue3-emoji-picker/css"
 
 import { type Extension } from "@codemirror/state"
+import { ElMessage } from "element-plus"
 import { storeToRefs } from "pinia"
 import { debounce } from "throttle-debounce"
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue"
@@ -191,6 +197,7 @@ const {
     },
     theme = getTheme(Theme.MD, ThemeMode.Light),
     imageUploadHandler = void 0,
+    useLocalImages = false,
     externalToolbarButtons = [],
 } = defineProps<{
     stateManager: EditorStateManager
@@ -207,6 +214,7 @@ const {
     mdlintRules?: MarkdownRulesConfig // Markdown 规则配置
     theme?: Extension // 主题
     imageUploadHandler?: ImageUploadHandler // 图片上传处理器
+    useLocalImages?: boolean // /md 导入需要在同一事务内写入整批图片, 不逐张调用粘贴处理器
     externalToolbarButtons?: EditorExternalToolbarButton[] // 业务侧附加工具栏按钮
 }>()
 
@@ -464,6 +472,7 @@ const { cmHeight, handleScroll, handleUpdateIsUserScrollCmEditor, handleMouseInC
  * @returns 无返回值
  */
 const updateEditorDoc = (editorDoc: string) => {
+    checkImportedImages = false
     stateManager.updateState(editorDoc) // 更新 store 中的 editor
 
     if (shouldSyncTocImmediately()) {
@@ -487,6 +496,23 @@ const replaceContent = (editorDoc: string) => {
     isTocRefreshPaused.value = false
     syncVisibleTocState()
     emit("updateEditorStatus", true)
+}
+
+// 导入后只根据预览的真实加载结果提示一次. 不额外发 HEAD 或 fetch, 避免跨域图片误报或拖慢导入.
+let checkImportedImages = false
+function importContent(markdown: string): void {
+    replaceContent(markdown)
+    checkImportedImages = true
+}
+
+function handleImportedImageError(event: Event): void {
+    const image = event.target
+    if (!checkImportedImages || !(image instanceof HTMLImageElement)) return
+    // image.src 会将缺图保留的相对路径补全为本站 URL. 只检查原始属性中的 HTTP(S), // 或站内根路径.
+    const src = image.getAttribute("src")?.trim()
+    if (!src || !/^(?:https?:\/\/|\/)/i.test(src)) return
+    checkImportedImages = false
+    ElMessage.warning("部分网络图片加载失败，已保留原地址，请检查网络或图片链接")
 }
 
 // preview

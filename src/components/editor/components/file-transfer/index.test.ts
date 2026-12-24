@@ -3,13 +3,17 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 图标与短文字文件子菜单、跨平台编码读取、异步覆盖保护与导出恢复回归测试
+ * Description : Markdown 配图汇总、目录授权与旧稿替换合并、配图补入和保存保护测试
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { render } from "vue"
 
 import { IconKeys } from "@/components/common/icons"
+import type { ImageUploadHandler } from "@/pkg/codemirror/options"
+
+import type { MarkdownExport } from "../../export/markdown"
 
 import EditorFileTransfer from "./index.vue"
 
@@ -20,6 +24,10 @@ const mocks = vi.hoisted(() => ({
     success: vi.fn(),
     buildMarkdownExport: vi.fn(),
     downloadExport: vi.fn(),
+    saveMarkdownDirectory: vi.fn(),
+    findAuthorizedDirectory: vi.fn(),
+    findImageDirectory: vi.fn(),
+    lastWritableDirectory: vi.fn(),
 }))
 
 vi.mock("element-plus", async (importOriginal) => ({
@@ -30,16 +38,31 @@ vi.mock("element-plus", async (importOriginal) => ({
 vi.mock("../../export", () => ({
     buildMarkdownExport: mocks.buildMarkdownExport,
     downloadExport: mocks.downloadExport,
+    saveMarkdownDirectory: mocks.saveMarkdownDirectory,
     normalizeExportTitle: (title: string) => title,
+}))
+vi.mock("./authorized-directory", () => ({
+    findAuthorizedDirectory: mocks.findAuthorizedDirectory,
+    findImageDirectory: mocks.findImageDirectory,
+    restoreReadAccess: vi.fn(),
+    resolveDocumentPath: vi.fn(async (_folder, handle) => ["文章", handle.name]),
+    lastWritableDirectory: mocks.lastWritableDirectory,
+    rememberDirectory: vi.fn(),
 }))
 vi.mock("../../utils/markdown", () => ({ getFirstLevelOneMarkdownHeadingText: () => "测试文档" }))
 
 /** 创建工具栏组件, 简化下拉浮层以聚焦文件读取与下载交互. */
-function createWrapper(markdown = "旧内容") {
+function createWrapper(markdown = "旧内容", uploadImage?: ImageUploadHandler) {
     return mount(EditorFileTransfer, {
-        props: { markdown },
+        props: { markdown, uploadImage },
         global: {
             stubs: {
+                SaveDialog: {
+                    name: "SaveDialog",
+                    props: ["filename", "hasImages", "directoryName", "saving"],
+                    emits: ["save", "cancel"],
+                    template: "<div />",
+                },
                 ElDropdown: { name: "ElDropdown", template: "<div><slot /><slot name='dropdown' /></div>" },
                 ElDropdownMenu: { template: "<div><slot /></div>" },
                 ElDropdownItem: { template: "<div><slot /></div>" },
@@ -67,6 +90,12 @@ async function command(wrapper: ReturnType<typeof createWrapper>, value: string)
     await flushPromises()
 }
 
+/** 确认导出文件名, 也可切换到新位置. */
+async function submit(wrapper: ReturnType<typeof createWrapper>, filename = "测试文档.md", changeDirectory = false) {
+    wrapper.getComponent({ name: "SaveDialog" }).vm.$emit("save", filename, changeDirectory)
+    await flushPromises()
+}
+
 /** 创建由测试控制完成时机的承诺, 用于复现读取或导出期间的编辑与卸载. */
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -81,7 +110,7 @@ function deferred<T>() {
 beforeEach(() => {
     vi.clearAllMocks()
     mocks.confirm.mockResolvedValue("confirm")
-    mocks.buildMarkdownExport.mockResolvedValue({ blob: new Blob(["旧内容"]), filename: "测试文档.md" })
+    mocks.buildMarkdownExport.mockResolvedValue({ blob: new Blob(["旧内容"]), filename: "测试文档.md", images: new Map() })
 })
 
 afterEach(() => {
@@ -104,20 +133,349 @@ describe("文件导入导出", () => {
         const click = vi.spyOn(wrapper.get("input").element, "click")
         await command(wrapper, "import")
         expect(click).toHaveBeenCalledOnce()
+        expect(wrapper.findAll("input")).toHaveLength(1)
+        expect(wrapper.get("input").attributes("accept")).toBe(".md,.markdown")
+        expect(wrapper.get("input").attributes("multiple")).toBeUndefined()
         expect(mocks.buildMarkdownExport).not.toHaveBeenCalled()
         wrapper.unmount()
     })
 
-    it("内嵌图片 Markdown 直接下载, 即使目录授权会失败也不打开目录选择器", async () => {
-        const picker = vi.fn().mockRejectedValue(new DOMException("系统文件", "SecurityError"))
+    it.each(["确认", "取消", "修改"])("共同目录、上传和旧稿替换仅提示一次, 用户%s后保护当前内容", async (action) => {
+        const upload = vi.fn().mockResolvedValue("https://example.org/a.png")
+        const wrapper = createWrapper("旧稿", upload)
+        const doc = new File(["![](images/01.png) ![](../部署教程二维码.png) ![](images/01.png)"], "测试.md")
+        const handle = { name: doc.name, getFile: async () => doc }
+        const open = vi.fn().mockResolvedValue([handle])
+        const picture = { getFile: async () => new File(["png"], "01.png") }
+        const qr = { getFile: async () => new File(["qr"], "部署教程二维码.png") }
+        const directory = vi.fn().mockResolvedValue({
+            name: "V12",
+            resolve: async (target: unknown) => (target === picture ? ["文章", "images", "01.png"] : ["部署教程二维码.png"]),
+            getDirectoryHandle: async () => ({ getDirectoryHandle: async () => ({ getFileHandle: async () => picture }) }),
+            getFileHandle: async () => qr,
+        })
+        vi.stubGlobal("showOpenFilePicker", open)
+        vi.stubGlobal("showDirectoryPicker", directory)
+        vi.stubGlobal(
+            "Image",
+            class {
+                decode = async () => {}
+            },
+        )
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test")
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+        const confirmation = deferred<string>()
+        mocks.confirm.mockReturnValueOnce(confirmation.promise)
+        await command(wrapper, "import")
+        await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+        expect(open).toHaveBeenCalledOnce()
+        expect(directory).not.toHaveBeenCalled()
+        expect(upload).not.toHaveBeenCalled()
+        const [content, title, options] = mocks.confirm.mock.calls[0]
+        expect(title).toBe("导入本地配图")
+        expect(options).toMatchObject({ customClass: "md-transfer-box", confirmButtonText: "选择文件夹", cancelButtonText: "取消" })
+        const notice = document.createElement("div")
+        render(content, notice)
+        for (const label of ["2 张", "1 张", "文档所在目录的上一级", "选择此处", doc.name, "上传到本站", "替换当前编辑内容"]) {
+            expect(notice.textContent).toContain(label)
+        }
+        expect(notice.textContent).not.toMatch(/01\.png|部署教程二维码/)
+        render(null, notice)
+        if (action === "修改") await wrapper.setProps({ markdown: "新内容" })
+        if (action === "取消") confirmation.reject("cancel")
+        else confirmation.resolve("confirm")
+        await flushPromises()
+        if (action === "确认") {
+            await vi.waitFor(() => expect(wrapper.emitted("import")).toHaveLength(1))
+            expect(directory).toHaveBeenCalledExactlyOnceWith({ mode: "read", startIn: handle })
+            expect(upload).toHaveBeenCalledTimes(2)
+        } else {
+            expect(directory).not.toHaveBeenCalled()
+            expect(upload).not.toHaveBeenCalled()
+            expect(wrapper.emitted("import")).toBeUndefined()
+        }
+        expect(mocks.confirm).toHaveBeenCalledOnce()
+        expect(mocks.error).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it.each([
+        ["images/a.png", "文档所在文件夹"],
+        ["../../a.png", "从文档所在目录向上 2 级"],
+    ])("公共编辑器按 %s 的层级提示位置, 不提示上传或替换", async (path, target) => {
+        const wrapper = createWrapper("")
+        mocks.confirm.mockRejectedValueOnce("cancel")
+        await selectFile(wrapper, "新稿.md", async () => "![](" + path + ")")
+        await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+        const notice = document.createElement("div")
+        render(mocks.confirm.mock.calls[0][0], notice)
+        expect(notice.querySelector(".target strong")?.textContent).toBe(target)
+        expect(notice.textContent).toContain("仅保存在本机")
+        expect(notice.textContent).not.toMatch(/a\.png|上传|替换/)
+        render(null, notice)
+        expect(wrapper.emitted("import")).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it.each(["![](https://example.org/a.png)", "![](missing.png)"])("仅有网络图片或全部缺图也保护旧稿 %s", async (source) => {
+        const wrapper = createWrapper("旧稿")
+        const doc = new File([source], "测试.md")
+        const picker = vi.fn()
+        vi.stubGlobal("showOpenFilePicker", async () => [{ name: doc.name, getFile: async () => doc }])
         vi.stubGlobal("showDirectoryPicker", picker)
+        if (source.includes("missing"))
+            mocks.findAuthorizedDirectory.mockResolvedValueOnce({
+                documentPath: [doc.name],
+                directory: {
+                    getFileHandle: async () => {
+                        throw new DOMException("缺图", "NotFoundError")
+                    },
+                },
+            })
+        mocks.confirm.mockRejectedValueOnce("cancel")
+        await command(wrapper, "import")
+        await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+        expect(picker).not.toHaveBeenCalled()
+        expect(wrapper.emitted("import")).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it("后台单选 Markdown 从已授权的上级目录读取两处配图, 完成上传后再回填正文并原样导出", async () => {
+        const url = "https://example.org/media/a.png"
+        const qrUrl = "https://example.org/media/qr.png"
+        const upload = vi.fn().mockResolvedValueOnce(url).mockResolvedValueOnce(qrUrl)
+        const wrapper = createWrapper("旧稿", upload)
+        const doc = new File(["![图](images/a.png)\n![二维码](../部署教程二维码.png)"], "文档.md")
+        const picture = new File(["png"], "a.png")
+        const qr = new File(["qr"], "部署教程二维码.png")
+        const pictureHandle = { getFile: async () => picture }
+        const qrHandle = { getFile: async () => qr }
+        const handle = { name: doc.name, getFile: async () => doc }
+        const picker = vi.fn()
+        vi.stubGlobal("showOpenFilePicker", async () => [handle])
+        vi.stubGlobal("showDirectoryPicker", picker)
+        mocks.findAuthorizedDirectory.mockResolvedValueOnce({
+            documentPath: ["文章", doc.name],
+            directory: {
+                resolve: async (file: unknown) => (file === pictureHandle ? ["文章", "images", picture.name] : [qr.name]),
+                getDirectoryHandle: async () => ({
+                    getDirectoryHandle: async () => ({ getFileHandle: async () => pictureHandle }),
+                }),
+                getFileHandle: async () => qrHandle,
+            },
+        })
+        vi.stubGlobal(
+            "Image",
+            class {
+                decode = async () => {}
+            },
+        )
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test")
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+        await command(wrapper, "import")
+        const result = "![图](" + url + ")\n![二维码](" + qrUrl + ")"
+        await vi.waitFor(() => expect(wrapper.emitted("import")).toEqual([[result]]))
+        expect(mocks.findAuthorizedDirectory).toHaveBeenCalledWith(handle, "read", 1)
+        expect(picker).not.toHaveBeenCalled()
+        expect(mocks.confirm).toHaveBeenCalledOnce()
+        expect(mocks.confirm.mock.calls[0][1]).toBe("导入 Markdown")
+        expect(mocks.confirm.mock.calls[0][0]).toContain("上传")
+        expect(mocks.confirm).toHaveBeenCalledBefore(upload)
+        expect(upload).toHaveBeenCalledTimes(2)
+        expect(upload).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: "a.png", type: "image/png" }), { source: "drop" })
+        expect(upload).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: "部署教程二维码.png", type: "image/png" }), { source: "drop" })
+        await wrapper.setProps({ markdown: result })
+        await command(wrapper, "markdown")
+        expect(mocks.buildMarkdownExport).toHaveBeenCalledWith(result, "测试文档", false)
+        wrapper.unmount()
+    })
+
+    it.each(["继续", "修改", "取消"])("上级目录未授权时先保留可用图片, 用户选择%s后不重复上传", async (action) => {
+        const url = "https://example.org/a.png"
+        const upload = vi.fn().mockResolvedValue(url)
+        const wrapper = createWrapper("", upload)
+        const source = "正文 ![](images/lost.png) ![](images/a.png) ![](../二维码.png)"
+        const doc = new File([source], "测试.md")
+        const open = vi.fn().mockResolvedValue([{ name: doc.name, getFile: async () => doc }])
+        const folder = vi.fn().mockRejectedValueOnce(new DOMException("尚未扩大授权", "AbortError"))
+        vi.stubGlobal("showOpenFilePicker", open)
+        vi.stubGlobal("showDirectoryPicker", folder)
+        mocks.findImageDirectory.mockResolvedValueOnce({
+            name: "images",
+            resolve: async () => ["a.png"],
+            getFileHandle: async (name: string) => {
+                if (name !== "a.png") throw new DOMException("缺图", "NotFoundError")
+                return { getFile: async () => new File(["png"], name, { type: "image/png" }) }
+            },
+        })
+        vi.stubGlobal(
+            "Image",
+            class {
+                decode = async () => {}
+            },
+        )
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test")
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+        await command(wrapper, "import")
+        const initial = source.replace("images/a.png", url)
+        await vi.waitFor(() => expect(wrapper.emitted("import")).toEqual([[initial]]))
+        expect(open).toHaveBeenCalledOnce()
+        expect(folder).toHaveBeenCalledOnce()
+        expect(mocks.confirm).toHaveBeenCalledOnce()
+        expect(upload).toHaveBeenCalledOnce()
+        expect(mocks.warning).toHaveBeenCalledOnce()
+        const notice = document.createElement("div")
+        render(mocks.warning.mock.calls[0][0].message, notice)
+        expect(notice.textContent).not.toContain("../二维码.png")
+        expect(notice.textContent).toContain("文档所在目录的上一级")
+        expect(notice.textContent).toContain("保留原路径")
+        expect(mocks.success).not.toHaveBeenCalled()
+        await wrapper.setProps({ markdown: action === "修改" ? "用户刚刚修改的正文" : initial })
+        const qr = { getFile: async () => new File(["qr"], "二维码.png") }
+        if (action === "取消") folder.mockRejectedValueOnce(new DOMException("取消", "AbortError"))
+        else
+            folder.mockResolvedValueOnce({
+                name: "V12",
+                resolve: async () => ["二维码.png"],
+                getFileHandle: async () => qr,
+            })
+        const qrUrl = "https://example.org/qr.png"
+        upload.mockResolvedValueOnce(qrUrl)
+        notice.querySelector("button")!.click()
+        if (action === "继续") {
+            await vi.waitFor(() => expect(wrapper.emitted("import")).toEqual([[initial], [initial.replace("../二维码.png", qrUrl)]]))
+            expect(upload).toHaveBeenCalledTimes(2)
+            expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ name: "二维码.png" }), { source: "drop" })
+        } else {
+            await flushPromises()
+            expect(wrapper.emitted("import")).toEqual([[initial]])
+            expect(upload).toHaveBeenCalledOnce()
+        }
+        expect(folder).toHaveBeenCalledTimes(action === "修改" ? 1 : 2)
+        expect(mocks.confirm).toHaveBeenCalledOnce()
+        expect(open).toHaveBeenCalledOnce()
+        render(null, notice)
+        expect(mocks.error).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it("本地配图全部缺失仍导入原稿, 不询问配图数量或补选文件", async () => {
+        const wrapper = createWrapper("")
+        const source = "正文 ![示例](missing.png)"
+        const doc = new File([source], "测试.md")
+        vi.stubGlobal("showOpenFilePicker", async () => [{ name: doc.name, getFile: async () => doc }])
+        vi.stubGlobal("showDirectoryPicker", vi.fn())
+        mocks.findAuthorizedDirectory.mockResolvedValueOnce({
+            documentPath: [doc.name],
+            directory: {
+                getFileHandle: async () => {
+                    throw new DOMException("缺图", "NotFoundError")
+                },
+            },
+        })
+        await command(wrapper, "import")
+        await vi.waitFor(() => expect(wrapper.emitted("import")).toEqual([[source]]))
+        expect(mocks.confirm).not.toHaveBeenCalled()
+        expect(mocks.warning).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/已导入.*未找到.*保留原路径/))
+        expect(mocks.success).not.toHaveBeenCalled()
+        expect(mocks.error).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+
+    it.each(["failure", "edit", "unmount"])("后台上传时发生 %s 不覆盖旧稿或提示成功", async (outcome) => {
+        const pending = deferred<string>()
+        const upload = vi.fn().mockReturnValue(pending.promise)
+        const wrapper = createWrapper("原文", upload)
+        vi.stubGlobal(
+            "Image",
+            class {
+                decode = async () => {}
+            },
+        )
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test")
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+        await selectFile(wrapper, "图文.md", async () => "![](data:image/png;base64,YQ==)")
+        await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce())
+        if (outcome === "edit") await wrapper.setProps({ markdown: "新修改" })
+        if (outcome === "unmount") wrapper.unmount()
+        if (outcome === "failure") pending.reject(new Error("网络中断"))
+        else pending.resolve("https://example.org/a.png")
+        await flushPromises()
+        expect(wrapper.emitted("import")).toBeUndefined()
+        expect(mocks.success).not.toHaveBeenCalled()
+        if (outcome === "failure") expect(mocks.error).toHaveBeenCalledWith(expect.stringMatching(/图片上传失败.*当前内容未修改/))
+        if (outcome === "edit") expect(mocks.warning).toHaveBeenCalledOnce()
+        if (outcome !== "unmount") {
+            expect(wrapper.get("button").attributes("disabled")).toBeUndefined()
+            wrapper.unmount()
+        }
+    })
+
+    it("选中多个文档时提示重新选择, 不按文件顺序覆盖", async () => {
+        const wrapper = createWrapper()
+        const input = wrapper.get("input")
+        Object.defineProperty(input.element, "files", { value: [new File(["a"], "a.md"), new File(["b"], "b.markdown")] })
+        await input.trigger("change")
+        expect(mocks.warning).toHaveBeenCalledOnce()
+        expect(mocks.confirm).not.toHaveBeenCalled()
+        expect(wrapper.emitted("import")).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it.each(["success", "cancel", "denied"])("本地图片和正文直接写入目录, 选择结果 %s", async (outcome) => {
         const source = "![图](md-img:11111111-1111-1111-1111-111111111111)"
         const wrapper = createWrapper(source)
+        const result = { filename: "测试文档.md", blob: new Blob(["![图](images/001.png)"]), images: new Map([["images/001.png", new Blob(["png"])]]) }
+        mocks.buildMarkdownExport.mockResolvedValueOnce(result)
+        if (outcome === "denied") mocks.saveMarkdownDirectory.mockRejectedValueOnce(new Error("拒绝写入"))
+        else mocks.saveMarkdownDirectory.mockResolvedValueOnce(outcome === "success")
+        const directory = { name: "工作区" }
+        mocks.lastWritableDirectory.mockResolvedValueOnce(directory)
         await command(wrapper, "markdown")
-        expect(picker).not.toHaveBeenCalled()
-        expect(mocks.buildMarkdownExport).toHaveBeenCalledWith(source, "测试文档")
-        expect(mocks.downloadExport).toHaveBeenCalledOnce()
+        expect(mocks.buildMarkdownExport).toHaveBeenCalledWith(source, "测试文档", true)
+        expect(mocks.saveMarkdownDirectory).not.toHaveBeenCalled()
+        expect(wrapper.getComponent({ name: "SaveDialog" }).props()).toMatchObject({ filename: "测试文档.md", directoryName: "工作区", hasImages: true })
+        await submit(wrapper, "另存.md")
+        expect(mocks.saveMarkdownDirectory).toHaveBeenCalledWith({ ...result, filename: "另存.md" }, expect.any(Function), directory)
+        expect(wrapper.findComponent({ name: "SaveDialog" }).exists()).toBe(outcome !== "success")
+        expect(mocks.downloadExport).not.toHaveBeenCalled()
+        expect(mocks.success).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0)
+        expect(mocks.error).toHaveBeenCalledTimes(outcome === "denied" ? 1 : 0)
+        expect(wrapper.get("button").attributes("disabled")).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it("取消文件名确认不下载, 更换保存位置时不向原目录写入", async () => {
+        const wrapper = createWrapper()
+        await command(wrapper, "markdown")
+        wrapper.getComponent({ name: "SaveDialog" }).vm.$emit("cancel")
+        await flushPromises()
+        expect(mocks.downloadExport).not.toHaveBeenCalled()
+        expect(mocks.lastWritableDirectory).not.toHaveBeenCalled()
+        const result = { filename: "新文档.md", blob: new Blob(), images: new Map([["images/001.png", new Blob()]]) }
+        mocks.buildMarkdownExport.mockResolvedValueOnce(result)
+        mocks.lastWritableDirectory.mockResolvedValueOnce({ name: "旧位置" })
+        await command(wrapper, "markdown")
+        await submit(wrapper, "新文档.md", true)
+        expect(mocks.saveMarkdownDirectory).toHaveBeenCalledWith(result, expect.any(Function), undefined)
+        wrapper.unmount()
+    })
+
+    it("取消原生文件选择静默恢复, 后续可再次导入", async () => {
+        const wrapper = createWrapper("")
+        vi.stubGlobal("showDirectoryPicker", vi.fn())
+        vi.stubGlobal(
+            "showOpenFilePicker",
+            vi
+                .fn()
+                .mockRejectedValueOnce(new DOMException("取消", "AbortError"))
+                .mockResolvedValueOnce([{ getFile: async () => new File(["新内容"], "a.md") }]),
+        )
+        await command(wrapper, "import")
         expect(mocks.error).not.toHaveBeenCalled()
+        expect(wrapper.get("button").attributes("disabled")).toBeUndefined()
+        await command(wrapper, "import")
+        expect(wrapper.emitted("import")).toEqual([["新内容"]])
         wrapper.unmount()
     })
 
@@ -126,6 +484,7 @@ describe("文件导入导出", () => {
         vi.stubGlobal("showDirectoryPicker", picker)
         const wrapper = createWrapper("`![](md-img:11111111-1111-1111-1111-111111111111)`")
         await command(wrapper, "markdown")
+        await submit(wrapper)
         expect(picker).not.toHaveBeenCalled()
         expect(mocks.downloadExport).toHaveBeenCalledOnce()
         wrapper.unmount()
@@ -155,7 +514,7 @@ describe("文件导入导出", () => {
         Object.defineProperty(input.element, "files", { value: [new File([source], "中文文档.MD", { type })] })
         await input.trigger("change")
         await flushPromises()
-        expect(wrapper.emitted("import")).toEqual([[source]])
+        await vi.waitFor(() => expect(wrapper.emitted("import")).toEqual([[source]]))
         expect(mocks.error).not.toHaveBeenCalled()
         wrapper.unmount()
     })
@@ -325,7 +684,7 @@ describe("文件导入导出", () => {
 
     it("导出忙态阻止重复操作, 完成后恢复", async () => {
         const wrapper = createWrapper()
-        let finish!: (value: { blob: Blob; filename: string }) => void
+        let finish!: (value: MarkdownExport) => void
         mocks.buildMarkdownExport.mockImplementationOnce(
             () =>
                 new Promise((resolve) => {
@@ -337,7 +696,7 @@ describe("文件导入导出", () => {
         await command(wrapper, "markdown")
         expect(mocks.buildMarkdownExport).toHaveBeenCalledOnce()
         expect(mocks.downloadExport).not.toHaveBeenCalled()
-        finish({ blob: new Blob(["旧内容"]), filename: "测试文档.md" })
+        finish({ blob: new Blob(["旧内容"]), filename: "测试文档.md", images: new Map() })
         await flushPromises()
         expect(wrapper.get("button").attributes("disabled")).toBeUndefined()
         wrapper.unmount()
@@ -345,7 +704,7 @@ describe("文件导入导出", () => {
 
     it("离开编辑器后不发起尚未完成的 Markdown 下载", async () => {
         const wrapper = createWrapper()
-        let finish!: (value: { blob: Blob; filename: string }) => void
+        let finish!: (value: MarkdownExport) => void
         mocks.buildMarkdownExport.mockImplementationOnce(
             () =>
                 new Promise((resolve) => {
@@ -354,23 +713,27 @@ describe("文件导入导出", () => {
         )
         await command(wrapper, "markdown")
         wrapper.unmount()
-        finish({ blob: new Blob(["旧内容"]), filename: "测试文档.md" })
+        finish({ blob: new Blob(["旧内容"]), filename: "测试文档.md", images: new Map() })
         await flushPromises()
         expect(mocks.downloadExport).not.toHaveBeenCalled()
     })
 
     it("导出使用点击时的原文快照, 导出期间继续编辑不影响下载内容", async () => {
         const wrapper = createWrapper("# 原文快照")
-        const exported = deferred<{ blob: Blob; filename: string }>()
+        const exported = deferred<MarkdownExport>()
         mocks.buildMarkdownExport.mockReturnValueOnce(exported.promise)
         wrapper.getComponent({ name: "ElDropdown" }).vm.$emit("command", "markdown")
         await wrapper.setProps({ markdown: "# 刚刚更新" })
         await flushPromises()
-        expect(mocks.buildMarkdownExport).toHaveBeenCalledWith("# 原文快照", "测试文档")
+        expect(mocks.buildMarkdownExport).toHaveBeenCalledWith("# 原文快照", "测试文档", true)
         const blob = new Blob(["# 原文快照"])
-        exported.resolve({ blob, filename: "快照.md" })
+        exported.resolve({ blob, filename: "快照.md", images: new Map() })
         await flushPromises()
-        expect(mocks.downloadExport).toHaveBeenCalledWith(blob, "快照.md")
+        expect(mocks.downloadExport).not.toHaveBeenCalled()
+        expect(wrapper.getComponent({ name: "SaveDialog" }).props("filename")).toBe("快照.md")
+        await submit(wrapper, "我的文档.md")
+        expect(mocks.downloadExport).toHaveBeenCalledWith(blob, "我的文档.md")
+        expect(mocks.success).toHaveBeenCalledWith("已开始下载 我的文档.md")
         wrapper.unmount()
     })
 
@@ -383,10 +746,12 @@ describe("文件导入导出", () => {
                 throw error
             })
         await command(wrapper, "markdown")
+        if (stage === "download") await submit(wrapper)
         expect(mocks.error).toHaveBeenCalledWith(error.message)
         expect(wrapper.get("button").attributes("disabled")).toBeUndefined()
         mocks.downloadExport.mockClear()
-        await command(wrapper, "markdown")
+        if (stage === "build") await command(wrapper, "markdown")
+        await submit(wrapper)
         expect(mocks.downloadExport).toHaveBeenCalledOnce()
         wrapper.unmount()
     })
