@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 播放器面板空闲计时、合集导航与连播、媒体事件、登录恢复和字幕回归
+ * Description : 播放器面板、切集意图、拖动与连播冲突、媒体事件、登录恢复和字幕回归
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -184,7 +184,7 @@ describe("VideoPlayer", () => {
         expect(state.isLoop).toBe(false)
         await first.trigger("ended")
         await first.trigger("ended")
-        expect(wrapper.emitted("change-episode")).toEqual([[1, true]])
+        expect(wrapper.emitted("change-episode")).toEqual([[1, true, expect.any(Function)]])
         manager.pause()
         manager.setSrc("/b.mp4")
         await wrapper.setProps({ episodes: { ...episodes, index: 1 } })
@@ -207,16 +207,85 @@ describe("VideoPlayer", () => {
         await wrapper.get('[role="switch"]').trigger("click")
         manager.play()
         await wrapper.get('[aria-label="下一集"]').trigger("click")
-        expect(wrapper.emitted("change-episode")).toEqual([[1, true]])
+        expect(wrapper.emitted("change-episode")).toEqual([[1, true, expect.any(Function)]])
         manager.setShowError(true)
         await nextTick()
         expect(state.playStatus).toBe(PlayStatus.PAUSED)
         await wrapper.get("video").trigger("ended")
         await wrapper.get('[aria-label="上一集"]').trigger("click")
         expect(wrapper.emitted("change-episode")).toEqual([
-            [1, true],
+            [1, true, expect.any(Function)],
             [-1, false],
         ])
+        wrapper.unmount()
+    })
+
+    it("播放中手动点下一集, 进度请求返回前暂停则保留选集但不再自动播放", async () => {
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+        const { wrapper, manager } = mountPlayer()
+        await wrapper.setProps({ episodes: { index: 0, total: 2, pending: false } })
+        manager.play()
+        await wrapper.get('[aria-label="下一集"]').trigger("click")
+        const intent = wrapper.emitted<[1, boolean, () => string]>("change-episode")![0]![2]
+        expect(intent()).toBe("play")
+        await wrapper.get(".play-pause").trigger("click")
+        expect(intent()).toBe("pause")
+        wrapper.unmount()
+    })
+
+    it.each(["关闭再开启连播", "开启单集循环", "重播本集", "跳回片头", "开始拖动"])("连播等待期间%s, 旧请求不能再换源", async (action) => {
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+        const { wrapper, manager } = mountPlayer()
+        await wrapper.setProps({ episodes: { index: 0, total: 2, pending: false } })
+        await wrapper.get(".settings").trigger("click")
+        await wrapper.get('[role="switch"]').trigger("click")
+        manager.setDuration(90)
+        manager.setCurrentTime(90)
+        await wrapper.get("video").trigger("ended")
+        const intent = wrapper.emitted<[1, boolean, () => string]>("change-episode")![0]![2]
+        expect(intent()).toBe("play")
+        if (action === "关闭再开启连播") {
+            await wrapper.get(".settings").trigger("click")
+            const toggle = wrapper.get('[role="switch"]')
+            await toggle.trigger("click")
+            await toggle.trigger("click")
+        } else if (action === "开启单集循环") {
+            await wrapper.get(".settings").trigger("click")
+            await wrapper.findAll('[role="switch"]')[1]!.trigger("click")
+        } else if (action === "重播本集") {
+            await wrapper.get(".play-pause").trigger("click")
+        } else if (action === "跳回片头") {
+            await wrapper.get('input[aria-label="播放进度"]').setValue("0")
+        } else {
+            manager.setIsDragging(true)
+            manager.setIsDragging(false)
+        }
+        expect(intent()).toBe("cancel")
+        wrapper.unmount()
+    })
+
+    it("拖动未松手时本集自然结束, 不发起连播, 松手后仍可定位原视频", async () => {
+        const { wrapper, manager, state } = mountPlayer()
+        await wrapper.setProps({ episodes: { index: 0, total: 2, pending: false } })
+        await wrapper.get(".settings").trigger("click")
+        await wrapper.get('[role="switch"]').trigger("click")
+        const video = wrapper.get("video")
+        setReady(video.element, HTMLMediaElement.HAVE_METADATA)
+        await video.trigger("loadedmetadata")
+        manager.setCurrentTime(89)
+        const rail = wrapper.get<HTMLInputElement>('input[aria-label="播放进度"]').element
+        rail.getBoundingClientRect = () => new DOMRect(0, 0, 90, 24)
+        rail.setPointerCapture = vi.fn()
+        rail.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, isPrimary: true, clientX: 89 }))
+        expect(state.playProgress.isDragging).toBe(true)
+        await video.trigger("ended")
+        expect(wrapper.emitted("change-episode")).toBeUndefined()
+        rail.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, isPrimary: true, clientX: 12 }))
+        await nextTick()
+        expect(state.playProgress.isDragging).toBe(false)
+        expect(video.element.currentTime).toBe(12)
+        expect(state.playStatus).toBe(PlayStatus.PAUSED)
+        expect(wrapper.emitted("change-episode")).toBeUndefined()
         wrapper.unmount()
     })
 

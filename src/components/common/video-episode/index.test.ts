@@ -3,28 +3,17 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : VideoEpisode 集数选中动画与左上角 icon 显示状态矩阵的单元测试
+ * Description : 集号排序, 选中态回写, 重复文件与付费图标回归
  */
 
 import { mount } from "@vue/test-utils"
-import { nextTick, reactive } from "vue"
+import { nextTick, reactive, toRaw } from "vue"
 import { describe, expect, it, vi } from "vitest"
 
 import type { PostVideoTocTree } from "@/api/post/common"
 
 import VideoEpisode from "./index.vue"
 import type { VideoEpisodeProps } from "./types"
-
-// 仅加载目录树 hooks 本体, 避免经 barrel 引入 video-toc-tree-base/index.vue (el-tree 组件树)
-vi.mock("../video-toc-tree-base", async () => {
-    const hooks = await vi.importActual<typeof import("../video-toc-tree-base/hooks")>("../video-toc-tree-base/hooks")
-    return { useVideoTocTree: hooks.useVideoTocTree }
-})
-
-// hooks.ts 依赖 player 的 MediaTypes; 屏蔽 player barrel 避免拉起 hls/水印等重型组件
-vi.mock("@/components/player", () => ({
-    MediaTypes: { HLS: "hls", MP4: "mp4" },
-}))
 
 // JIcon 以 data-name 区分 lock/play, 便于断言每集渲染的 icon 类型
 vi.mock("@/components/common/icons", () => ({
@@ -83,7 +72,7 @@ const iconOf = (el: ReturnType<typeof getItems>[number]) => {
     return el.find(".mock-j-icon").attributes("data-name") || null
 }
 
-it("选中动画只标记当前集, 点击和外部切集时均跟随原集号", async () => {
+it("选中动画以父级确认的集号为准, 等待进度或请求失败时保持原选中态", async () => {
     const episodeList = [makeVideo(4, true), makeVideo(8, false)]
     const wrapper = mountEpisode({ episodeList, currentVideoOrder: 4 })
     const checkCurrent = (order: number) => {
@@ -95,12 +84,33 @@ it("选中动画只标记当前集, 点击和外部切集时均跟随原集号",
 
     checkCurrent(4)
     await getItems(wrapper)[1]!.trigger("click")
+    checkCurrent(4)
+    expect(wrapper.emitted("video-select")).toEqual([[episodeList[1]]])
+    await wrapper.setProps({ currentVideoOrder: 8 })
     checkCurrent(8)
     await wrapper.get(".active-animation").trigger("click")
     expect(wrapper.emitted("video-select")).toEqual([[episodeList[1]]])
-    await wrapper.setProps({ currentVideoOrder: 8 })
     await wrapper.setProps({ currentVideoOrder: 4 })
     checkCurrent(4)
+    wrapper.unmount()
+})
+
+it("同文件不同集号分别展示, 嵌套视频按原集号排序, 只发出所选节点", async () => {
+    const first = makeVideo(2, true)
+    const child = makeVideo(7, false)
+    const last = { ...makeVideo(15, true), file_id_hash: first.file_id_hash }
+    first.children = [child]
+    const wrapper = mountEpisode({ episodeList: [last, first], currentVideoOrder: 2 })
+    expect(getItems(wrapper).map((item) => item.text())).toEqual(["2", "7", "15"])
+    expect(getItems(wrapper).map(iconOf)).toEqual(["play", "lock", "play"])
+    await getItems(wrapper)[2]!.trigger("click")
+    expect(toRaw(wrapper.emitted("video-select")![0]![0])).toBe(last)
+    expect(wrapper.get(".episode-item-active").text()).toBe("2")
+    await wrapper.setProps({ currentVideoOrder: 15 })
+    expect(wrapper.get(".episode-item-active").text()).toBe("15")
+    await getItems(wrapper)[1]!.trigger("click")
+    expect(toRaw(wrapper.emitted("video-select")![1]![0])).toBe(child)
+    expect(wrapper.get(".episode-item-active").text()).toBe("15")
     wrapper.unmount()
 })
 

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 播放器内的只读合集目录, 支持章节、标题和集号搜索、主题色高亮与当前集动画
+ * Description : 按播放顺序显示嵌套视频, 支持章节和集号搜索及当前集高亮
 -->
 <template>
     <div ref="toc" class="video-toc" tabindex="-1" @click.self="emit('close')" @keydown.esc="handleEscape">
@@ -27,7 +27,7 @@
                     <span>没有找到相关视频</span>
                     <button v-if="query" type="button" @click="clearSearch">查看全部</button>
                 </div>
-                <template v-for="{ node, depth, count } in result.rows" :key="node.id">
+                <template v-for="{ node, depth, count, key } in result.rows" :key="key">
                     <button
                         v-if="node.is_chapter"
                         type="button"
@@ -70,6 +70,7 @@ import { computed, h, onMounted, ref, useTemplateRef, type VNodeChild, watch } f
 import PlayerPanel from "@/components/player/components/panel"
 
 import EpisodeActiveAnimation from "../video-episode/active-animation.vue"
+import { indexVideoTree } from "../video-toc-tree-base/catalog"
 import type { Tree } from "../video-toc-tree-base/types"
 
 defineOptions({ name: "VideoTocTreeDisplay" })
@@ -134,28 +135,36 @@ const toggle = (id: number) => {
 
 // 只在视图里筛选, 保留原节点引用和 video_order. 不把搜索结果交回编辑树重编号,
 // 否则切集与断点续播的映射会和原合集不一致. 章节命中时保留其全部下级视频.
+const catalog = computed(() => indexVideoTree(treeList))
+type Row = { node: Tree; depth: number; count: number; key: string }
 const result = computed(() => {
     const term = query.value
     const episode = Number(term.match(/^(?:第\s*)?(\d+)\s*集?$/)?.[1])
-    const rows: { node: Tree; depth: number; count: number }[] = []
-    const visit = (nodes: Tree[], depth: number, includeAll: boolean, hidden: boolean) => {
-        let count = 0
-        for (const node of nodes) {
-            const matched = includeAll || normalize(node.label).includes(term)
-            if (node.is_chapter) {
-                const row = { node, depth, count: 0 }
+    const { mapByOrder, chapterPaths, videoOrders } = catalog.value
+    const matches = (node: Tree) => normalize(node.label).includes(term)
+    const rows: Row[] = []
+    const path: Row[] = []
+    let count = 0
+    for (const order of videoOrders) {
+        const node = mapByOrder[order]
+        const chapters = chapterPaths[order]
+        if (term && order !== episode && !matches(node) && !chapters.some(matches)) continue
+        count++
+
+        // 连续集共用章节行. 乱序导入时同一章可能分段出现, 用该段首集区分行, 不改原章节 ID.
+        let hidden = false
+        path.length = chapters.length
+        for (const [depth, chapter] of chapters.entries()) {
+            if (path[depth]?.node !== chapter) {
+                const row = { node: chapter, depth, count: 0, key: chapter.id + "-" + order }
+                path[depth] = row
                 if (!hidden) rows.push(row)
-                row.count = visit(node.children ?? [], depth + 1, matched, hidden || folded.value.has(node.id))
-                if (!hidden && !row.count) rows.pop()
-                count += row.count
-            } else if (node.file_id_hash && typeof node.video_order === "number" && (matched || node.video_order === episode)) {
-                if (!hidden) rows.push({ node, depth, count: 1 })
-                count++
             }
+            path[depth].count++
+            if (folded.value.has(chapter.id)) hidden = true
         }
-        return count
+        if (!hidden) rows.push({ node, depth: chapters.length, count: 1, key: String(order) })
     }
-    const count = visit(treeList, 0, !term, false)
     return { rows, count, episode }
 })
 

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 目录树基础
+ * Description : 目录树编辑与全部视频节点编号
 -->
 <template>
     <div class="custom-tree-container">
@@ -25,7 +25,7 @@
                     <VideoTocItem
                         :class="data.is_chapter ? 'tree-chapter' : 'tree-video'"
                         :is-show-order="!data.is_chapter"
-                        :order-total="videoTotal"
+                        :order-total="videoNodeTotal"
                         :order="data.video_order"
                         :text="data.label"
                         :is-edit="isEdit"
@@ -80,7 +80,8 @@ const emit = defineEmits<{
 const localTreeList = ref<Tree[]>(treeList) // 本地目录树数据
 
 // hooks
-const { customNodeClass, mediaDialogVisible, selectData, appendVideo, orderLocalTreeList, videoTotal, calcMaxId, covertToMap } = useVideoTocTree(localTreeList)
+const { customNodeClass, mediaDialogVisible, selectData, appendVideo, orderLocalTreeList, videoNodeTotal, calcMaxId, covertToMap } =
+    useVideoTocTree(localTreeList)
 
 // 监听 treeList 变化, 更新组件
 watch(

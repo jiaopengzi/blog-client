@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频目录树 hooks
+ * Description : 视频目录编辑操作, 节点计数与可播放集数
  */
 
 import { computed, type Ref, ref } from "vue"
@@ -12,7 +12,8 @@ import { computed, type Ref, ref } from "vue"
 import type { TableData } from "@/components/common/base-table/types"
 import { MediaTypes } from "@/components/player"
 
-import type { Node, Tree, VideoTocMapByFileIdHash, VideoTocMapByOrder } from "./types"
+import { indexVideoTree } from "./catalog"
+import type { Node, Tree } from "./types"
 
 // 递归计算最大 id
 const calcMaxId = (list: Tree[]): number => {
@@ -32,7 +33,7 @@ const calcMaxId = (list: Tree[]): number => {
 }
 
 /**
- * @description: 递归统计目录树中的视频总数.
+ * @description: 编辑时所有视频均参与编号, 包括尚未绑定文件的节点.
  * @param list 目录树列表.
  * @return 视频总数.
  */
@@ -41,11 +42,8 @@ const calcVideoTotal = (list: Tree[]) => {
 
     const countVideos = (nodes: Tree[]) => {
         for (const node of nodes) {
-            if (node.is_chapter && node.children && node.children.length > 0) {
-                countVideos(node.children)
-            } else if (!node.is_chapter) {
-                total++
-            }
+            if (!node.is_chapter) total++
+            if (node.children?.length) countVideos(node.children)
         }
     }
 
@@ -55,42 +53,10 @@ const calcVideoTotal = (list: Tree[]) => {
 }
 
 /**
- * @description: 将目录树转换为多种索引 map, 并收集排序后的视频序号与文件 ID 列表.
- * @param list 目录树列表.
- * @return 多种索引结果.
+ * @description: 提供目录编辑操作, 以及播放端使用的集数与文件索引.
+ * @param localTreeList 当前响应式目录树.
+ * @return 编辑操作, 节点及可播放视频总数和索引函数.
  */
-const covertToMap = (
-    list: Tree[],
-): { mapByFileIdHash: VideoTocMapByOrder; mapByOrder: VideoTocMapByOrder; videoOrders: number[]; fileIdHashList: string[] } => {
-    const mapByFileIdHash: VideoTocMapByFileIdHash = {}
-    const mapByOrder: VideoTocMapByOrder = {}
-    const videoOrders: number[] = []
-    const fileIdHashLList: string[] = []
-
-    const traverse = (nodes: Tree[]) => {
-        for (const node of nodes) {
-            if (!node.is_chapter && node.file_id_hash && node.video_order !== undefined && node.video_order !== null) {
-                mapByFileIdHash[node.file_id_hash] = node
-                mapByOrder[node.video_order] = node
-                videoOrders.push(node.video_order)
-                fileIdHashLList.push(node.file_id_hash)
-            }
-
-            if (node.children && node.children.length > 0) {
-                traverse(node.children)
-            }
-        }
-    }
-
-    traverse(list)
-
-    // oxlint-disable-next-line unicorn/no-array-sort
-    const uniqueOrders = Array.from(new Set(videoOrders)).sort((a, b) => a - b)
-    const uniqueFileIdHashList = Array.from(new Set(fileIdHashLList))
-
-    return { mapByFileIdHash, mapByOrder, videoOrders: uniqueOrders, fileIdHashList: uniqueFileIdHashList }
-}
-
 export function useVideoTocTree(localTreeList: Ref<Tree[]>) {
     const customNodeClass = "custom-tree-node" // 自定义节点类名
     const mediaDialogVisible = ref(false) // 视频文件选择弹窗
@@ -171,10 +137,9 @@ export function useVideoTocTree(localTreeList: Ref<Tree[]>) {
 
         orderNode(localTreeList.value)
     }
-    // 视频总数
-    const videoTotal = computed(() => {
-        return calcVideoTotal(localTreeList.value)
-    })
+    // 目录入口, 上下集和下方集数栏必须以实际可选的集号为准.
+    const videoTotal = computed(() => indexVideoTree(localTreeList.value).videoOrders.length)
+    const videoNodeTotal = computed(() => calcVideoTotal(localTreeList.value))
 
     return {
         customNodeClass,
@@ -184,7 +149,8 @@ export function useVideoTocTree(localTreeList: Ref<Tree[]>) {
         orderLocalTreeList,
         calcVideoTotal,
         videoTotal,
+        videoNodeTotal,
         calcMaxId,
-        covertToMap,
+        covertToMap: indexVideoTree,
     }
 }

@@ -3,31 +3,32 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频集数、权限图标和当前集动画
+ * Description : 依照播放索引显示集数, 权限图标和已确认的当前集
 -->
 
 <template>
     <div class="episode-list">
         <div
-            :class="[effectivePaid ? 'episode-item-paid' : 'episode-item', { 'episode-item-active': isCurrentEpisode(treeMap[i]!) }]"
-            v-for="i in treeVideoOrders"
-            :key="i"
-            @click="handleSelect(treeMap[i]!)"
+            v-for="{ order, node } in episodes"
+            :key="order"
+            :class="[effectivePaid ? 'episode-item-paid' : 'episode-item', { 'episode-item-active': order === currentVideoOrder }]"
+            :aria-current="order === currentVideoOrder ? 'true' : undefined"
+            @click="handleSelect(node)"
         >
-            <JIcon v-if="isShowLock(effectivePaid, treeMap[i]?.is_free!)" :name="IconKeys.Lock" :custom-class="`icon-lock`" class="icon" />
-            <JIcon v-if="!isShowLock(effectivePaid, treeMap[i]?.is_free!)" :name="IconKeys.Play" :custom-class="`icon-unlock`" class="icon" />
-            <span class="episode-index">{{ orderDisplay(treeMap[i]?.video_order!) }}</span>
-            <EpisodeActiveAnimation v-if="isCurrentEpisode(treeMap[i]!)" aria-hidden="true" />
+            <JIcon v-if="!effectivePaid && !node.is_free" :name="IconKeys.Lock" custom-class="icon-lock" class="icon" />
+            <JIcon v-else :name="IconKeys.Play" custom-class="icon-unlock" class="icon" />
+            <span class="episode-index">{{ String(order).padStart(digits, "0") }}</span>
+            <EpisodeActiveAnimation v-if="order === currentVideoOrder" aria-hidden="true" />
         </div>
     </div>
 </template>
 <script lang="ts" setup>
-import { computed, ref, watch } from "vue"
+import { computed } from "vue"
 
 import type { PostVideoTocTree } from "@/api/post/common"
 import JIcon, { IconKeys } from "@/components/common/icons"
 
-import { useVideoTocTree } from "../video-toc-tree-base"
+import { indexVideoTree } from "../video-toc-tree-base/catalog"
 import EpisodeActiveAnimation from "./active-animation.vue"
 import type { VideoEpisodeProps } from "./types.ts"
 
@@ -39,68 +40,18 @@ const emit = defineEmits<{
     (event: "video-select", val: PostVideoTocTree): void
 }>()
 
-const localTreeList = ref<PostVideoTocTree[]>(episodeList)
-const localCurrentVideoOrder = ref<number>(currentVideoOrder)
-
-const treeMap = ref<{ [key: number]: PostVideoTocTree }>({})
-const treeVideoOrders = ref<number[]>([])
-
-// hooks
-const { videoTotal, covertToMap } = useVideoTocTree(localTreeList)
-
-// 所有集数均为免费时, 等同于已付费效果(不显示锁/解锁图标)
-// 基于 treeMap 中的真实视频节点判断(排除章节节点)
-const allFree = computed(() => {
-    const videoNodes = Object.values(treeMap.value)
-    return videoNodes.length > 0 && videoNodes.every((item) => item.is_free)
+const episodes = computed(() => {
+    const { videoOrders, mapByOrder } = indexVideoTree(episodeList)
+    return videoOrders.map((order) => ({ order, node: mapByOrder[order] }))
 })
-const effectivePaid = computed(() => isPaid || allFree.value)
+const digits = computed(() => String(episodes.value.length).length)
 
-// 监听 episodeList 变化
-watch(
-    () => episodeList,
-    (newVal) => {
-        localTreeList.value = newVal
-        const { mapByOrder, videoOrders } = covertToMap(newVal)
-        treeMap.value = mapByOrder
-        treeVideoOrders.value = videoOrders
-    },
-    { immediate: true },
-)
+// 仅判断实际可播放的视频, 全部免费与已付费一样不显示图标.
+const effectivePaid = computed(() => isPaid || (episodes.value.length > 0 && episodes.value.every(({ node }) => node.is_free)))
 
-// 监听 currentVideoOrder 变化
-watch(
-    () => currentVideoOrder,
-    (newVal) => {
-        localCurrentVideoOrder.value = newVal
-    },
-    { immediate: true },
-)
-
-const orderDisplay = (order: number) => {
-    // 根据总数决定前面补 0 的位数
-    const totalDigits = videoTotal.value ? videoTotal.value.toString().length : 1
-    return order.toString().padStart(totalDigits, "0")
-}
-
-const handleSelect = (val: PostVideoTocTree) => {
-    if (val.video_order === localCurrentVideoOrder.value) {
-        return
-    }
-    localCurrentVideoOrder.value = val.video_order || 1
-    emit("video-select", val)
-}
-
-// 是否显示锁
-const isShowLock = (isPaid: boolean, isFree: boolean) => {
-    // 已付费 或 免费 则不显示锁
-    return !(isPaid || isFree)
-}
-
-// 判断当前视频项是否为当前选中项
-const isCurrentEpisode = (item?: PostVideoTocTree) => {
-    if (!item) return false
-    return item.video_order === localCurrentVideoOrder.value
+// 请求进度期间父级仍在播放上一集. 等待父级确认集号, 避免重复文件或过期请求导致高亮错位.
+const handleSelect = (node: PostVideoTocTree) => {
+    if (node.video_order !== currentVideoOrder) emit("video-select", node)
 }
 </script>
 <style scoped lang="scss">

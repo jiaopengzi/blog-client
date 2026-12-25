@@ -3,11 +3,11 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 付费合集初始化, 非连续集号, 自动续播与过期请求回归
+ * Description : 付费合集断点保护、串行保存、切集与重复文件定位回归
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { effectScope, nextTick, ref } from "vue"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { effectScope, nextTick, reactive, ref } from "vue"
 
 import type { PostVideoTocTree } from "@/api/post/common"
 import { ResponseCode } from "@/api/response"
@@ -26,15 +26,10 @@ vi.mock("@/api/video/getVideosIsFree", () => ({ getVideosIsFreeAPI: (args: unkno
 vi.mock("@/api/video/getUserPostVideoProgress", () => ({ getUserPostVideoProgressAPI: (args: unknown) => history(args) }))
 vi.mock("@/api/video/getUserVideoProgress", () => ({ getUserVideoProgressAPI: (args: unknown) => progress(args) }))
 
-vi.mock("@/api/video/upsertUserPostVideoProgress", () => ({
-    upsertUserPostVideoProgressAPI: vi.fn(),
-}))
-
-vi.mock("@/stores/user", () => ({
-    useUserStore: () => ({
-        isLogin: false,
-    }),
-}))
+const save = vi.fn()
+let user = reactive({ isLogin: false, getUserID: "u1" })
+vi.mock("@/api/video/upsertUserPostVideoProgress", () => ({ upsertUserPostVideoProgressAPI: (args: unknown) => save(args) }))
+vi.mock("@/stores/user", () => ({ useUserStore: () => user }))
 
 const collection = (): PostVideoTocTree[] => [
     { id: 50, label: "结尾", video_order: 15, file_id_hash: "last", is_chapter: false },
@@ -67,12 +62,35 @@ const postHistory = (hash: string, time: number) => ({
 })
 
 beforeEach(() => {
+    user = reactive({ isLogin: false, getUserID: "u1" })
+    save.mockReset().mockResolvedValue({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
     free.mockReset().mockResolvedValue({ data: { code: ResponseCode.GetVideosIsFreeSuccess, data: [] } })
     history.mockReset().mockResolvedValue({ data: { code: ResponseCode.GetUserPostVideoProgressNoData } })
     progress.mockReset().mockResolvedValue({ data: { code: 0 } })
 })
 
 describe("usePayVideo", () => {
+    it("06 文件 A/B/A 的默认定位、前后切集和手动选集都保留目标节点", async () => {
+        const tree = collection()
+        tree[0].file_id_hash = "first"
+        const player = usePayVideo(ref(tree), ref("p1"), ref(false))
+        await player.fetchData()
+        expect(player.currentTreeId.value).toBe(11)
+        await player.changeEpisode(1, false)
+        await player.changeEpisode(-1, false)
+        expect(player.currentTreeId.value).toBe(11)
+        await player.changeEpisode(1, true)
+        await player.changeEpisode(1, true)
+        expect(player.currentTreeId.value).toBe(50)
+        await player.switchVideoProgress(tree[1].children![0])
+        expect(player.currentTreeId.value).toBe(11)
+        await player.switchVideoProgress(tree[0])
+        expect(player.currentTreeId.value).toBe(50)
+        history.mockResolvedValueOnce(postHistory("first", 45))
+        await player.fetchData()
+        expect(player.currentTreeId.value).toBe(11)
+        expect(player.state.playProgress.currentTime).toBe(45)
+    })
     it("管理员视频预览会将 isAdmin 写入播放器状态", () => {
         const { state } = usePayVideo(ref([]), ref("post-1"), ref(true))
 
@@ -218,5 +236,159 @@ describe("usePayVideo", () => {
         await switching
         await nextTick()
         expect(state).toMatchObject({ videoID: "first", playStatus: PlayStatus.PAUSED })
+    })
+})
+
+const tick = () => vi.advanceTimersByTimeAsync(5000)
+
+describe("登录后的进度保护与保存", () => {
+    let scope: ReturnType<typeof effectScope>
+    beforeEach(() => {
+        vi.useFakeTimers()
+        user.isLogin = true
+        scope = effectScope()
+    })
+    afterEach(() => {
+        scope.stop()
+        vi.useRealTimers()
+    })
+
+    const setup = async () => {
+        const postId = ref("p1")
+        const player = scope.run(() => usePayVideo(ref(collection()), postId, ref(false)))!
+        await player.fetchData()
+        const position = (time: number) => {
+            player.manager.setDuration(600)
+            player.manager.setCurrentTime(time)
+            player.manager.setUserInput(false)
+        }
+        return { ...player, position, postId }
+    }
+
+    it("01 单集读取失败后重试, 原断点 80 秒不被 9 秒覆盖, 播放追上后继续保存", async () => {
+        const player = await setup()
+        progress.mockRejectedValueOnce(new Error("断网")).mockResolvedValueOnce(episodeHistory("middle", 80))
+        await player.changeEpisode(1, true)
+        player.position(9)
+        await tick()
+        expect(progress).toHaveBeenCalledTimes(2)
+        expect(save).not.toHaveBeenCalled()
+        player.position(81)
+        await tick()
+        expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ last_watch_time_at: 81 }))
+    })
+
+    it("01 文章历史异常且重试后属于其他集, 不覆盖原集断点", async () => {
+        history.mockRejectedValueOnce(new Error("请求中断")).mockResolvedValue(postHistory("middle", 90))
+        const player = await setup()
+        player.position(16)
+        await tick()
+        expect(save).not.toHaveBeenCalled()
+        expect(player.state.videoID).toBe("first")
+    })
+
+    it("01 权限异常和串集的响应不视为无历史, 明确无记录才解除保护", async () => {
+        const player = await setup()
+        progress
+            .mockResolvedValueOnce({ data: { code: ResponseCode.VideoHasNoPay } })
+            .mockResolvedValueOnce(episodeHistory("other", 19))
+            .mockResolvedValueOnce({ data: { code: ResponseCode.GetUserVideoProgressNoData, data: null } })
+        await player.changeEpisode(1, true)
+        player.position(8)
+        await tick()
+        expect(save).not.toHaveBeenCalled()
+        player.manager.setShowError(true)
+        await tick()
+        expect(save).not.toHaveBeenCalled()
+        player.manager.setShowError(false)
+        await tick()
+        expect(save).toHaveBeenCalledOnce()
+    })
+
+    it("05 不同视频秒数相近仍上报, 请求异常及非成功码均可在原位重试", async () => {
+        const player = await setup()
+        player.position(92)
+        await tick()
+        progress.mockResolvedValueOnce(episodeHistory("middle", 91))
+        await player.changeEpisode(1, false)
+        player.position(92)
+        save.mockRejectedValueOnce(new Error("断网")).mockResolvedValueOnce({ data: { code: 0 } })
+        await tick()
+        await tick()
+        await tick()
+        await tick()
+        expect(save.mock.calls.map(([data]) => data.last_watch_file_id_hash)).toEqual(["first", "middle", "middle", "middle"])
+    })
+
+    it("05 暂停补报失败后即使与上次成功位置只差 1 秒, 仍在原位重试", async () => {
+        const player = await setup()
+        player.position(30)
+        player.manager.play()
+        await tick()
+        save.mockRejectedValueOnce(new Error("断网"))
+        player.position(31)
+        player.manager.pause()
+        await nextTick()
+        await tick()
+        expect(save.mock.calls.map(([d]) => d.last_watch_time_at)).toEqual([30, 31, 31])
+    })
+
+    it("05 暂停、切集、换文章与卸载补报快照, 不使用新文章 ID 保存旧集", async () => {
+        const player = await setup()
+        player.position(10)
+        player.manager.play()
+        await nextTick()
+        player.manager.pause()
+        await nextTick()
+        expect(save).toHaveBeenCalledOnce()
+        player.position(11)
+        progress.mockResolvedValueOnce(episodeHistory("middle", 12))
+        await player.changeEpisode(1, false)
+        player.position(12)
+        player.postId.value = "p2"
+        await player.setCurrentVideoProgress("p2")
+        player.position(13)
+        scope.stop()
+        await tick()
+        expect(save.mock.calls.map(([d]) => [d.post_id, d.last_watch_file_id_hash, d.last_watch_time_at])).toEqual([
+            ["p1", "first", 10],
+            ["p1", "first", 11],
+            ["p1", "middle", 12],
+            ["p2", "first", 13],
+        ])
+    })
+
+    it("05 离页时串行补报最新位置, 不能让慢请求覆盖新进度", async () => {
+        const player = await setup()
+        const pending = Promise.withResolvers<unknown>()
+        save.mockReturnValueOnce(pending.promise)
+        player.position(40)
+        await tick()
+        player.position(43)
+        window.dispatchEvent(new Event("pagehide"))
+        expect(save).toHaveBeenCalledOnce()
+        pending.resolve({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
+        await tick()
+        expect(save.mock.calls.map(([d]) => d.last_watch_time_at)).toEqual([40, 43])
+    })
+
+    it("05 登录恢复后启用定时保存, 退出时丢弃旧账号的排队写入", async () => {
+        user.isLogin = false
+        const player = await setup()
+        player.position(55)
+        await tick()
+        expect(save).not.toHaveBeenCalled()
+        user.isLogin = true
+        await vi.advanceTimersByTimeAsync(0)
+        player.position(60)
+        const pending = Promise.withResolvers<unknown>()
+        save.mockReturnValueOnce(pending.promise)
+        await tick()
+        player.position(65)
+        window.dispatchEvent(new Event("pagehide"))
+        user.isLogin = false
+        pending.resolve({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
+        await tick()
+        expect(save).toHaveBeenCalledOnce()
     })
 })

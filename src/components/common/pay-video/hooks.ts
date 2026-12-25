@@ -3,23 +3,21 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 付费合集的权限标记, 断点恢复与连续切集
+ * Description : 付费合集权限标记、断点保护、按集号定位和可撤销的连续播放
  */
 
 import { computed, nextTick, onScopeDispose, type Ref, ref, watch } from "vue"
 
 import type { PostVideoTocTree } from "@/api/post/common"
-import { handleResErr, ResponseCode } from "@/api/response"
+import { ResponseCode } from "@/api/response"
 import { getUserPostVideoProgressAPI } from "@/api/video/getUserPostVideoProgress"
-import { getUserVideoProgressAPI } from "@/api/video/getUserVideoProgress"
 import { getVideosIsFreeAPI, type GetVideosIsFreeRequest, type GetVideosIsFreeResponse } from "@/api/video/getVideosIsFree"
-import { upsertUserPostVideoProgressAPI, type UpsertUserPostVideoProgressRequest } from "@/api/video/upsertUserPostVideoProgress"
 import { useVideoWatermark } from "@/components/hooks/useVideoWatermark"
 import { MediaTypes, PlayerStateManager } from "@/components/player"
-import { useUserStore } from "@/stores/user"
 
 import type { VideoTocMapByFileIdHash, VideoTocMapByOrder } from "../video-toc-tree-base"
 import { useVideoTocTree } from "../video-toc-tree-base"
+import { readEpisodeTime, useWatchProgress } from "./watchProgress"
 
 /**
  * @description: 判断当前错误是否为未拿到 HTTP response 的瞬时请求失败, 例如文章切换时的中断请求.
@@ -32,6 +30,21 @@ const isTransientRequestError = (error: unknown): boolean => {
     return !e?.response
 }
 
+async function readPostTime(postID: string) {
+    const { data: result } = await getUserPostVideoProgressAPI({ post_id: postID })
+    if (result.code === ResponseCode.GetUserPostVideoProgressNoData) return { hash: "", time: 0 }
+    const data = result.data
+    if (
+        result.code === ResponseCode.GetUserPostVideoProgressSuccess &&
+        data?.last_watch_file_id_hash &&
+        (!data.post_id || data.post_id === postID) &&
+        Number.isFinite(data.last_watch_time_at) &&
+        data.last_watch_time_at >= 0
+    ) {
+        return { hash: data.last_watch_file_id_hash, time: data.last_watch_time_at }
+    }
+}
+
 /**
  * @description: 付费视频播放 hooks, 根据预览场景决定是否使用管理员视频接口
  * @param localTreeList 视频目录树
@@ -40,8 +53,6 @@ const isTransientRequestError = (error: unknown): boolean => {
  * @returns 返回付费视频播放相关状态与操作
  */
 export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<string>, isAdminVideo: Ref<boolean>) {
-    const userStore = useUserStore()
-
     const localMapByFileIdHash = ref<VideoTocMapByFileIdHash>({}) // 目录树映射, key 为节点 fileIdHash
     const localMapByOrder = ref<VideoTocMapByOrder>({}) // 目录树映射, key 为节点 videoOrder
     const localVideoOrders = ref<number[]>([]) // 当前目录树中所有视频的 videoOrder 列表
@@ -99,6 +110,7 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
 
     // 获取播放器状态
     const state = manager.getState()
+    const recording = useWatchProgress(manager)
     const pendingSelection = ref<symbol>()
     let freeRequest: symbol | undefined
     // 只使用已绑定文件的排序结果. 章节和未绑定条目不占下标, 原集号可能不连续.
@@ -112,6 +124,7 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
     watch(
         [postId, localTreeList],
         () => {
+            recording.finish()
             pendingSelection.value = undefined
             currentVideoOrder.value = 0
             currentTreeId.value = 0
@@ -127,11 +140,10 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
         { flush: "sync" },
     )
 
-    // 记录进度的定时器属于合集父组件, 子播放器换源或重挂时不应销毁.
+    // 卸载后不可再应用晚到的选集结果.
     onScopeDispose(() => {
         pendingSelection.value = undefined
         freeRequest = undefined
-        manager.stopTimer()
     }, true)
 
     // 更新视频是否免费
@@ -189,134 +201,101 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
         updateNodeList(localTreeList.value)
     }
 
-    // 根据 fileIdHash 和 currentTime 设置当前视频和播放进度
-    function setVideoAndProgress(fileIdHash: string, currentTime: number) {
-        // 从映射中获取视频信息
-        const video = localMapByFileIdHash.value[fileIdHash]
-        if (!video?.file_id_hash) return
+    // 历史接口只返回文件哈希. 同一媒体重复引用时优先恢复第一处, 手动切集始终按原始集号定位.
+    function firstByHash(hash: string) {
+        const order = localVideoOrders.value.find((key) => localMapByOrder.value[key].file_id_hash === hash)
+        return order === undefined ? undefined : localMapByOrder.value[order]
+    }
 
-        // 切换时同时更新目录与下方集数. 新集未设置封面或直链时不可沿用上一集的资源.
+    function setVideoAndProgress(video: PostVideoTocTree, currentTime: number, recover?: () => Promise<number | undefined>, fromPost = false) {
+        if (!video.file_id_hash) return
+        recording.finish()
         currentVideoOrder.value = video.video_order ?? 1
         currentTreeId.value = video.id
         manager.setPoster(video.poster || "")
         manager.setVideoID(video.file_id_hash)
         manager.setMediaType(video.video_type || MediaTypes.HLS)
         manager.setSrc(video.video_src || "")
-
-        // 标记用户输入, 防止旧 timeupdate 覆盖待恢复的历史进度. 手动选集默认暂停并清除旧错误.
         manager.setUserInput(true)
-        manager.setCurrentTime(Number.isFinite(currentTime) && currentTime > 0 ? currentTime : 0)
+        manager.setCurrentTime(currentTime)
         manager.pause()
         manager.setShowError(false)
+        recording.begin(postId.value, video.file_id_hash, recover, fromPost ? Math.floor(currentTime) : undefined)
     }
 
-    // 先更新免费标记再恢复文章进度. 仅文章 ID 改变时沿用原目录, 不重复请求免费标记.
+    // 先更新免费标记再恢复文章进度. 读取失败可临时播放, 确认真实历史前不允许覆盖断点.
     async function setCurrentVideoProgress(postID: string, refreshFree = false) {
         const request = Symbol("post-progress")
         pendingSelection.value = request
-        // 编辑预览无文章 ID 或历史视频已不在目录时, 默认从第一集开始.
-        let hash = localMapByOrder.value[localVideoOrders.value[0]]?.file_id_hash
-        let startTime = 0
+        const first = localMapByOrder.value[localVideoOrders.value[0]]
+        let history: Awaited<ReturnType<typeof readPostTime>>
         try {
             if (refreshFree) await updateVideosIsFree()
+            const pending = recording.pendingWrite()
+            if (pending) await pending
             if (pendingSelection.value !== request) return
-            if (postID) {
-                const res = await getUserPostVideoProgressAPI({ post_id: postID })
-                if (pendingSelection.value !== request) return
-                const data = res.data.data
-                if (res.data.code === ResponseCode.GetUserPostVideoProgressSuccess && data && localMapByFileIdHash.value[data.last_watch_file_id_hash]) {
-                    hash = data.last_watch_file_id_hash
-                    startTime = data.last_watch_time_at
-                }
-            }
+            if (postID) history = await readPostTime(postID)
         } catch (error) {
-            // 初始化观看进度失败时退回默认视频, 保证播放器仍可正常显示.
-            if (pendingSelection.value !== request) return
             if (!isTransientRequestError(error)) console.warn("获取视频播放进度失败", error)
         }
-        if (hash) setVideoAndProgress(hash, startTime)
+        if (pendingSelection.value !== request) return
+        const matched = history?.hash ? firstByHash(history.hash) : undefined
+        if (matched && history) {
+            setVideoAndProgress(matched, history.time, undefined, true)
+        } else if (first?.file_id_hash) {
+            const hash = first.file_id_hash
+            const recover = async () => {
+                const previous = await readPostTime(postID)
+                if (!previous || (previous.hash && previous.hash !== hash)) return
+                return previous.time
+            }
+            setVideoAndProgress(first, 0, history ? undefined : recover)
+        }
         pendingSelection.value = undefined
     }
 
-    // 目录, 下方集数和播放器共用同一条切集路径. 手动选择可替代尚未完成的请求.
-    async function switchVideoProgress(fileIdHash: string, play = false) {
-        if (!localMapByFileIdHash.value[fileIdHash]?.file_id_hash) return
+    // 只读目录和集数栏传原节点. 兼容按文件哈希发起的旧调用, 绝不按搜索结果的下标重排.
+    async function switchVideoProgress(target: PostVideoTocTree | string, play = false, getPlaybackIntent?: () => "play" | "pause" | "cancel") {
+        const video =
+            typeof target === "string" ? firstByHash(target) : typeof target.video_order === "number" ? localMapByOrder.value[target.video_order] : undefined
+        const hash = video?.file_id_hash
+        if (!hash || (typeof target !== "string" && target.file_id_hash !== hash)) return
         const request = Symbol("episode-progress")
         pendingSelection.value = request
-        let startTime = 0
+        let time: number | undefined
         try {
-            const res = await getUserVideoProgressAPI({ file_id_hash: fileIdHash })
-            const data = res.data.data
-            if (res.data.code === ResponseCode.GetUserVideoProgressSuccess && data?.file_id_hash === fileIdHash) {
-                startTime = data.last_watch_time_at
-            }
+            const pending = recording.pendingWrite()
+            if (pending) await pending
+            if (pendingSelection.value !== request) return
+            time = await readEpisodeTime(hash)
         } catch (error) {
-            // 读取历史失败与没有历史一样从 0 开始, 是否可播放仍由源接口鉴权.
-            if (pendingSelection.value === request && !isTransientRequestError(error)) console.warn("获取视频播放进度失败", error)
+            if (!isTransientRequestError(error)) console.warn("获取视频播放进度失败", error)
         }
         if (pendingSelection.value !== request) return
-        setVideoAndProgress(fileIdHash, startTime)
-        if (play) {
-            // 等 Vue 替换 video 节点并绑定新源, 避免误启动上一集.
-            await nextTick()
-            if (pendingSelection.value !== request) return
-            if (!state.showError) manager.play()
+        const intent = getPlaybackIntent?.() ?? (play ? "play" : "pause")
+        if (intent !== "cancel") {
+            setVideoAndProgress(video, time ?? 0, time === undefined ? () => readEpisodeTime(hash) : undefined)
+            if (intent === "play") {
+                await nextTick()
+                if (pendingSelection.value !== request) return
+                if (!state.showError) manager.play()
+            }
         }
         pendingSelection.value = undefined
     }
 
-    function changeEpisode(direction: -1 | 1, play: boolean) {
+    function changeEpisode(direction: -1 | 1, play: boolean, getPlaybackIntent?: () => "play" | "pause" | "cancel") {
         const current = episodes.value
         if (!current || current.pending || current.index < 0) return
         const order = localVideoOrders.value[current.index + direction]
-        if (order === undefined) return
-        const next = localMapByOrder.value[order]
-        if (next?.file_id_hash) return switchVideoProgress(next.file_id_hash, play)
+        if (order !== undefined) return switchVideoProgress(localMapByOrder.value[order], play, getPlaybackIntent)
     }
 
-    // 上一次记录的播放时间, 用于节流防止频繁更新
-    const LastCurrentTime = ref(0)
-
-    const updateProgress = async () => {
-        // 如果播放时间小于 5 秒则不处理
-        if (state.playProgress.currentTime < 5) {
-            return
-        }
-
-        // 如果播放时间大于总时间则不处理
-        if (state.playProgress.currentTime >= state.playProgress.duration) {
-            return
-        }
-
-        // 如果距离上次记录的播放时间小于 5 秒则不处理
-        if (Math.abs(state.playProgress.currentTime - LastCurrentTime.value) < 5) {
-            return
-        }
-
-        // 更新上次记录的播放时间
-        LastCurrentTime.value = state.playProgress.currentTime
-
-        // 构造请求数据
-        const req: UpsertUserPostVideoProgressRequest = {
-            post_id: postId.value,
-            last_watch_file_id_hash: state.videoID,
-            last_watch_time_at: Math.floor(state.playProgress.currentTime),
-            progress_percent: Math.floor((state.playProgress.currentTime / state.playProgress.duration) * 100),
-        }
-
-        // 请求接口
-        const res = await upsertUserPostVideoProgressAPI(req)
-
-        // 更新失败后台打印警告
-        if (res.data.code !== ResponseCode.UpsertUserPostVideoProgressSuccess) {
-            console.warn("更新用户视频播放进度失败", handleResErr(res))
-        }
-    }
-
-    // 当前用户登录则启动定时器, 记录用户观看进度
-    if (userStore.isLogin) {
-        manager.startTimer(updateProgress)
-    }
+    // 登录恢复可能晚于播放器挂载. 切换账号后废弃旧历史, 由当前登录态重新读取.
+    watch(recording.account, () => {
+        pendingSelection.value = undefined
+        if (localVideoOrders.value.length && postId.value) void setCurrentVideoProgress(postId.value)
+    })
 
     // 获取当前视频和进度
     const fetchData = async () => {

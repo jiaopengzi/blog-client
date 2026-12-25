@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 付费播放器目录搜索, 权限标记, 手动切集与自动续播回归
+ * Description : 付费播放器目录搜索、权限标记、手动切集及异步连播意图回归
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -54,6 +54,12 @@ const makeToc = () => [
     },
 ]
 
+// jsdom 不会读取媒体元数据. 模拟真实播放器完成初始断点定位后, 再发送播放和结束事件.
+const loadVideo = (video: HTMLVideoElement) => {
+    Object.defineProperties(video, { readyState: { value: HTMLMediaElement.HAVE_METADATA }, duration: { value: 80 } })
+    video.dispatchEvent(new Event("loadedmetadata"))
+}
+
 it("目录搜索不重载权限与进度, 选集后沿用原视频 ID 恢复历史进度并同步下方选集", async () => {
     const wrapper = mount(PayVideo, { attachTo: document.body, props: { postId: "post-1", isPaid: false, toc: makeToc() } })
     try {
@@ -102,6 +108,7 @@ it("打开自动播放后结束事件只切一次, 先换节点再播放, 最后
         await autoNext.trigger("click")
         await wrapper.get(".settings").trigger("click")
         const first = wrapper.get("video")
+        loadVideo(first.element)
         first.element.dispatchEvent(new Event("ended"))
         first.element.dispatchEvent(new Event("ended"))
         await flushPromises()
@@ -113,6 +120,7 @@ it("打开自动播放后结束事件只切一次, 先换节点再播放, 最后
         expect(play.mock.contexts[0]).toBe(second.element)
         expect(previous.element.disabled).toBe(false)
         expect(next.element.disabled).toBe(true)
+        loadVideo(second.element)
         await second.trigger("ended")
         expect(episodeProgress).toHaveBeenCalledOnce()
         await wrapper.get(".episode-list .episode-item-paid").trigger("click")
@@ -120,6 +128,41 @@ it("打开自动播放后结束事件只切一次, 先换节点再播放, 最后
         expect(wrapper.get("video").attributes("src")).toBe("/first.mp4")
         expect(wrapper.get(".play-pause").attributes("aria-label")).toBe("播放")
         expect(play).toHaveBeenCalledOnce()
+    } finally {
+        wrapper.unmount()
+        play.mockRestore()
+    }
+})
+
+it.each(["pause", "disable", "replay"])("02 读断点期间 %s 时尊重最新操作", async (action) => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+    const wrapper = mount(PayVideo, { props: { postId: "post-1", isPaid: true, toc: makeToc() } })
+    try {
+        await flushPromises()
+        const first = wrapper.get("video")
+        loadVideo(first.element)
+        const response = Promise.withResolvers<unknown>()
+        episodeProgress.mockReturnValueOnce(response.promise)
+        if (action === "pause") {
+            await wrapper.get(".play-pause").trigger("click")
+            await wrapper.get('[aria-label="下一集"]').trigger("click")
+            await wrapper.get(".play-pause").trigger("click")
+        } else {
+            await wrapper.get(".settings").trigger("click")
+            await wrapper.get('[role="switch"]').trigger("click")
+            await first.trigger("ended")
+            if (action === "disable") {
+                await wrapper.get(".settings").trigger("click")
+                await wrapper.get('[role="switch"]').trigger("click")
+            } else await wrapper.get(".play-pause").trigger("click")
+        }
+        expect(episodeProgress).toHaveBeenCalledOnce()
+        play.mockClear()
+        response.resolve({ data: { code: ResponseCode.GetUserVideoProgressNoData } })
+        await flushPromises()
+        expect(wrapper.get("video").attributes("src")).toBe(action === "pause" ? "/second.mp4" : "/first.mp4")
+        expect(play).not.toHaveBeenCalled()
+        expect(wrapper.get('[aria-label="下一集"]').attributes("disabled") !== undefined).toBe(action === "pause")
     } finally {
         wrapper.unmount()
         play.mockRestore()

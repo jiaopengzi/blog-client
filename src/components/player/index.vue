@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频播放器, 协调媒体事件、独立字幕、面板自动收起、居中提示与合集连播
+ * Description : 视频播放器, 协调媒体事件、独立字幕、面板、拖动与合集连播意图
 -->
 
 <template>
@@ -125,7 +125,9 @@ import { getVideoQualityLabel } from "./utils"
 defineOptions({ name: "VideoPlayer" })
 
 const { playerState, episodes } = defineProps<{ playerState: PlayerState; episodes?: EpisodeNavigation }>()
-const emit = defineEmits<{ "change-episode": [direction: -1 | 1, play: boolean] }>()
+const emit = defineEmits<{
+    "change-episode": [direction: -1 | 1, play: boolean, getPlaybackIntent?: () => "play" | "pause" | "cancel"]
+}>()
 const manager = new PlayerStateManager(playerState)
 const state = manager.getState()
 const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent
@@ -153,11 +155,36 @@ const navigation = computed(() => {
 watch([() => state.postId, () => !!navigation.value], () => {
     autoNext.value = false
 })
-const changeEpisode = (direction: -1 | 1) => {
+// 父组件读取下一集断点期间仍可操作当前视频. 同步记录撤销, 避免开关关闭又打开后旧请求重新生效.
+let pendingPlayback: { automatic: boolean } | undefined
+watch(
+    [() => state.playStatus, () => state.playProgress.isDragging, () => state.isUserInput, autoNext],
+    ([status, dragging, seeking, enabled], [previous]) => {
+        if (!pendingPlayback) return
+        const replay = previous === PlayStatus.ENDED && status !== PlayStatus.ENDED
+        if (status === PlayStatus.PAUSED || status === PlayStatus.STOPPED || replay || dragging || seeking || (pendingPlayback.automatic && !enabled)) {
+            pendingPlayback = undefined
+        }
+    },
+    { flush: "sync" },
+)
+const changeEpisode = (direction: -1 | 1, automatic = false) => {
     if (!(direction === 1 ? navigation.value?.next : navigation.value?.previous)) return
     panel.value = null
     const play = !state.showError && !mediaError.value && (!showPlay.value || state.playStatus === PlayStatus.ENDED)
-    emit("change-episode", direction, play)
+    if (!play) {
+        emit("change-episode", direction, false)
+        return
+    }
+    const source = videoRef.value
+    const request = { automatic }
+    pendingPlayback = request
+    emit("change-episode", direction, true, () => {
+        if (!source || source !== videoRef.value) return "cancel"
+        // 用户手选时仍切到目标集并保持暂停. 自动连播被打断时保留当前集.
+        if (request !== pendingPlayback || state.showError || mediaError.value) return automatic ? "cancel" : "pause"
+        return "play"
+    })
 }
 const videoContainerWH = computed(() => ({
     "--video-container-width": state.size.width + "px",
@@ -265,7 +292,9 @@ useEventListener(videoRef, "progress", handleProgressBuffered)
 useEventListener(videoRef, "ended", () => {
     if (state.playStatus === PlayStatus.ENDED) return
     manager.end()
-    if (autoNext.value && !state.isLoop && !state.showError && !mediaError.value) changeEpisode(1)
+    // 拖动只在松手时提交跳转. 期间原进度自然抵达片尾也要保留当前视频.
+    if (state.playProgress.isDragging || state.isUserInput) return
+    if (autoNext.value && !state.isLoop && !state.showError && !mediaError.value) changeEpisode(1, true)
 })
 useEventListener(videoRef, "playing", () => {
     if (!videoRef.value?.paused) manager.play()

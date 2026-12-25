@@ -3,15 +3,18 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 合集目录搜索高亮、选中动画、折叠、原始节点和切集行为回归
+ * Description : 目录搜索高亮, 嵌套集数, 重复文件选中和原始节点回归
  */
 
 import { mount } from "@vue/test-utils"
+import { toRaw } from "vue"
 import { describe, expect, it, vi } from "vitest"
 
 import type { PostVideoTocTree } from "@/api/post/common"
 
 import VideoTocTreeDisplay from "./index.vue"
+
+const sharedEpisode = (order: number) => ({ id: order, is_chapter: false, label: "视频", file_id_hash: "shared", video_order: order })
 
 const mountToc = () => {
     const nodes: PostVideoTocTree[] = [
@@ -40,6 +43,67 @@ const mountToc = () => {
 }
 
 describe("视频合集目录", () => {
+    it("视频下的子视频也可检索, 同文件不同节点按原集号排列并分别选中", async () => {
+        const child = { id: 22, label: "子视频", is_chapter: false, file_id_hash: "child", video_order: 7 }
+        const first = { id: 21, label: "开篇", is_chapter: false, file_id_hash: "shared", video_order: 2, children: [child] }
+        const last = { id: 23, label: "回顾", is_chapter: false, file_id_hash: "shared", video_order: 15 }
+        const treeList = [last, first]
+        const before = structuredClone(treeList)
+        const wrapper = mount(VideoTocTreeDisplay, { props: { treeList, currentNodeKey: first.id } })
+        const input = wrapper.get("input")
+        expect(wrapper.get(".total").text()).toBe("共 3 集")
+        expect(wrapper.findAll(".episode").map((item) => item.text())).toEqual(["02开篇", "07子视频", "15回顾"])
+        expect(wrapper.get("[aria-current]").text()).toBe("02开篇")
+        await wrapper.findAll(".episode")[2]!.trigger("click")
+        expect(toRaw(wrapper.emitted("video-select")![0]![0])).toBe(last)
+        expect(wrapper.get("[aria-current]").text()).toBe("02开篇")
+        await wrapper.setProps({ currentNodeKey: last.id })
+        expect(wrapper.get("[aria-current]").text()).toBe("15回顾")
+        await input.setValue("子视频")
+        expect(wrapper.get(".total").text()).toBe("找到 1 集")
+        expect(wrapper.get(".episode mark").text()).toBe("子视频")
+        await input.setValue("第7集")
+        await wrapper.get("mark.number").trigger("click")
+        expect(toRaw(wrapper.emitted("video-select")![1]![0])).toBe(child)
+        expect(treeList).toEqual(before)
+        wrapper.unmount()
+    })
+    it("未绑定的父视频不占集数, 其子集纳入所属章节的搜索, 计数和折叠", async () => {
+        const { wrapper, input, results } = mountToc()
+        const child = { id: 3, label: "进阶", is_chapter: false, file_id_hash: "b", video_order: 3 }
+        const parent = { id: 2, label: "未绑定", is_chapter: false, children: [child] }
+        await wrapper.setProps({ treeList: [{ id: 1, label: "课程", is_chapter: true, children: [parent] }], currentNodeKey: 3 })
+        expect(wrapper.get(".chapter .count").text()).toBe("1 集")
+        expect(wrapper.get("[aria-current]").text()).toBe("03进阶")
+        await wrapper.get(".chapter").trigger("click")
+        expect(results()).toEqual([])
+        expect(wrapper.get(".total").text()).toBe("共 1 集")
+        await input.setValue("课程")
+        expect(results()).toEqual(["03进阶"])
+        await input.setValue("进阶")
+        expect(wrapper.get(".chapter .name").text()).toBe("课程")
+        await input.setValue("未绑定")
+        expect(wrapper.get(".total").text()).toBe("找到 0 集")
+        wrapper.unmount()
+    })
+    it("导入的集号跨章节交错时保持播放顺序, 折叠与搜索不影响其他章节", async () => {
+        const { wrapper, input, results } = mountToc()
+        const treeList = [
+            { id: 11, label: "甲章", is_chapter: true, children: [sharedEpisode(3), sharedEpisode(1)] },
+            { id: 12, label: "乙章", is_chapter: true, children: [sharedEpisode(2)] },
+        ]
+        await wrapper.setProps({ treeList, currentNodeKey: 2 })
+        expect(results()).toEqual(["01视频", "02视频", "03视频"])
+        await wrapper.get(".chapter").trigger("click")
+        expect(results()).toEqual(["02视频"])
+        expect(wrapper.get("[aria-current]").text()).toBe("02视频")
+        expect(wrapper.get(".total").text()).toBe("共 3 集")
+        await input.setValue("甲章")
+        expect(results()).toEqual(["01视频", "03视频"])
+        expect(wrapper.get(".chapter .count").text()).toBe("2 集")
+        expect(wrapper.find("[aria-current]").exists()).toBe(false)
+        wrapper.unmount()
+    })
     it("窄屏搜索时若章节挤出第一条结果, 只滚动目录以显示该集, 其他宽度保留列表顶部", async () => {
         const { wrapper, input } = mountToc()
         const list = wrapper.get(".toc-list").element

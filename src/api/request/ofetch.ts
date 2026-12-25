@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 统一请求层 (阶段 1 重写: ofetch 替代 axios)
+ * Description : 统一请求层, 支持按需在页面离开时继续发送小型请求
  */
 
 /**
@@ -39,6 +39,7 @@ export interface RequestConfig {
     params?: Record<string, unknown>
     headers?: Record<string, string>
     timeout?: number
+    keepalive?: boolean
     // 上传进度回调 (浏览器端经 XHR 实现; SSR 环境忽略)
     onUploadProgress?: (progressEvent: ReqProgressEvent) => void
 }
@@ -308,6 +309,7 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
         query: config.params,
         headers: requestHeaders,
         timeout: config.timeout,
+        ...(config.keepalive ? { keepalive: true } : {}),
     }
 
     try {

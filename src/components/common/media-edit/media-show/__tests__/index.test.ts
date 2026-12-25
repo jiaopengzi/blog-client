@@ -3,57 +3,36 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : MediaShow 组件测试, 覆盖编辑弹窗内视频切换时的播放源重设 (bug01)
+ * Description : MediaShow 组件测试, 覆盖弹窗切源、跨图片重挂和旧 HLS 错误隔离
  */
 
-import { mount } from "@vue/test-utils"
+import { enableAutoUnmount, mount } from "@vue/test-utils"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { nextTick, reactive } from "vue"
 
-// mock 视频水印 hooks, 无需真实水印逻辑
+import VideoPlayer, { PlayerStateManager } from "@/components/player"
+
+import MediaShow from "../index.vue"
+import type { MediaShowProps } from "../types"
+
+// 保留编辑弹窗和播放器使用的真实共享状态, 只替换水印、登录和媒体加载.
 vi.mock("@/components/hooks/useVideoWatermark", () => ({
     useVideoWatermark: vi.fn(),
 }))
-
-// mock 播放器模块, 收集 PlayerStateManager 的调用参数用于断言播放源切换
-const managerMocks = vi.hoisted(() => ({
-    setShortcutKey: vi.fn(),
-    setIsAdmin: vi.fn(),
-    setSize: vi.fn(),
-    setVideoID: vi.fn(),
-    setMediaType: vi.fn(),
-    setSrc: vi.fn(),
-    stop: vi.fn(),
-    setCurrentTime: vi.fn(),
-    setSubtitlesByVideoHashIdAuto: vi.fn(),
-    getState: vi.fn(() => ({})),
+vi.mock("@/stores/user", () => ({ useUserStore: () => ({ accessToken: "" }) }))
+vi.mock("@/api/video/getSubtitles", () => ({ getSubtitlesAPI: async () => ({ data: { code: 0 } }) }))
+vi.mock("@/components/player/hooks/hls", () => ({
+    useHls: () => ({ hls: { value: null }, loadHls: vi.fn(), destroyHls: vi.fn() }),
 }))
 
-vi.mock("@/components/player", () => {
-    // 以 class 形式提供 mock(vi.fn 产物不可 new), 实例方法全部指向共享 vi.fn 便于断言
-    class MockPlayerStateManager {
-        setShortcutKey = managerMocks.setShortcutKey
-        setIsAdmin = managerMocks.setIsAdmin
-        setSize = managerMocks.setSize
-        setVideoID = managerMocks.setVideoID
-        setMediaType = managerMocks.setMediaType
-        setSrc = managerMocks.setSrc
-        stop = managerMocks.stop
-        setCurrentTime = managerMocks.setCurrentTime
-        setSubtitlesByVideoHashIdAuto = managerMocks.setSubtitlesByVideoHashIdAuto
-        getState = managerMocks.getState
-    }
-    return {
-        MediaTypes: { HLS: "hls", MP4: "mp4", WEBM: "webm" },
-        PlayerStateManager: MockPlayerStateManager,
-        // VideoPlayer 以空渲染桩替代, 避免引入 HLS 等重型依赖
-        default: { name: "VideoPlayerStub", render: () => null },
-    }
-})
-
-import MediaShow from "../index.vue"
-
-import type { MediaShowProps } from "../types"
+enableAutoUnmount(afterEach)
+const managerMocks = {
+    setVideoID: vi.spyOn(PlayerStateManager.prototype, "setVideoID"),
+    setMediaType: vi.spyOn(PlayerStateManager.prototype, "setMediaType"),
+    setSrc: vi.spyOn(PlayerStateManager.prototype, "setSrc"),
+    stop: vi.spyOn(PlayerStateManager.prototype, "stop"),
+    setCurrentTime: vi.spyOn(PlayerStateManager.prototype, "setCurrentTime"),
+}
 
 const createVideoData = (overrides: Partial<MediaShowProps> = {}): MediaShowProps => ({
     file_id: "1",
@@ -136,5 +115,32 @@ describe("MediaShow 编辑弹窗视频切换 (bug01)", () => {
         expect(managerMocks.setVideoID).toHaveBeenLastCalledWith("hash-ccc")
         expect(managerMocks.setMediaType).toHaveBeenLastCalledWith("hls")
         expect(managerMocks.setSrc).toHaveBeenLastCalledWith("")
+    })
+
+    it.each([false, true])("HLS 报错后切换到有效直链可播放, 途中切到图片 = %s", async (viaImage) => {
+        const data = reactive(createVideoData({ is_generate_hls: true }))
+        const wrapper = mountComponent(data, "hash-aaa")
+        const state = wrapper.getComponent(VideoPlayer).props("playerState")
+        state.showError = true
+        state.errMsg = "视频不存在。"
+        // HLS 的资源身份由 hashId 确定. 同源元数据刷新不能把当前错误清掉.
+        data.file_url = "/updated.mp4"
+        await nextTick()
+        expect(wrapper.get('[role="alert"]').text()).toBe("视频不存在。")
+        if (viaImage) {
+            data.file_type = "image/png"
+            await wrapper.setProps({ hashId: "image-1" })
+            expect(wrapper.find("video").exists()).toBe(false)
+        }
+        Object.assign(data, createVideoData({ file_url: "/b.mp4", file_id_hash: "hash-bbb" }))
+        await wrapper.setProps({ hashId: "hash-bbb" })
+        expect(state.showError).toBe(false)
+        expect(state.errMsg).toBe("")
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+        const video = wrapper.get("video").element
+        expect(video.getAttribute("src")).toBe("/b.mp4")
+        video.play = vi.fn(async () => {})
+        await wrapper.get(".play-pause").trigger("click")
+        expect(video.play).toHaveBeenCalledOnce()
     })
 })

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 媒体展示
+ * Description : 媒体编辑预览, 按实际播放源隔离视频进度和错误提示
 -->
 
 <template>
@@ -51,31 +51,27 @@ const isVideoFile = computed(() => isVideo(data.file_type))
 // 视频宽度
 const videoWidth = ref(480)
 
-// 设置播放器
-// 编辑弹窗内点击上一个/下一个切换媒体时, 视频切视频 isVideoFile 恒为 true 不会触发,
-// 需同时监听 hashId 与 file_url, 对新媒体重新设置播放源
+// 编辑弹窗连续切换视频时 isVideoFile 恒为 true. HLS 由 hashId 加载, 直链地址变化也需换源.
+const mediaType = computed(() => (data.is_generate_hls ? MediaTypes.HLS : MediaTypes.MP4))
+const directSrc = computed(() => (data.is_generate_hls ? "" : data.file_url))
 watch(
-    [() => isVideoFile.value, () => hashId, () => data.file_url],
-    () => {
-        if (isVideoFile.value) {
-            // 重置播放状态与进度, 新媒体不应继承上一条视频的播放中状态与播放位置
-            playerStateManager.stop()
-            playerStateManager.setCurrentTime(0)
-
-            // 设置视频宽度
-            playerStateManager.setSize(videoWidth.value, (videoWidth.value * 9) / 16) // 16:9
-            playerStateManager.setVideoID(hashId) // 设置视频 hashID
-
-            if (!data.is_generate_hls) {
-                playerStateManager.setMediaType(MediaTypes.MP4) // 设置视频类型
-                playerStateManager.setSrc(data.file_url) // 设置视频地址
-            } else {
-                playerStateManager.setMediaType(MediaTypes.HLS) // 设置视频类型
-                playerStateManager.setSrc("") // 清空直链, HLS 由 videoID 加载, 避免残留上一条 MP4 的地址
-            }
-
-            playerState = playerStateManager.getState()
+    [isVideoFile, () => hashId, mediaType, directSrc],
+    ([video, id, type, src]) => {
+        if (!video) return
+        // 中途切到图片会卸载播放器, 但此处仍持有上个视频的状态. 只清除已换源的错误.
+        const hasSource = playerState.videoID || playerState.src
+        if (hasSource && (playerState.videoID !== id || playerState.mediaType !== type || playerState.src !== src)) {
+            playerStateManager.setShowError(false)
+            playerStateManager.setErrMsg("")
         }
+        // 新媒体不继承上一条视频的播放中状态与播放位置.
+        playerStateManager.stop()
+        playerStateManager.setCurrentTime(0)
+        playerStateManager.setSize(videoWidth.value, (videoWidth.value * 9) / 16)
+        playerStateManager.setVideoID(id)
+        playerStateManager.setMediaType(type)
+        playerStateManager.setSrc(src)
+        playerState = playerStateManager.getState()
     },
     { immediate: true },
 )

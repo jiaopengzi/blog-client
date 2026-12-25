@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 付费视频, 目录选集和播放器连续切集共享权限与观看进度
+ * Description : 付费视频, 目录与集数栏保留原始集号并共享权限与观看进度
 -->
 
 <template>
@@ -109,7 +109,7 @@ watch(
 // 目录和下方集数仍保留手选后暂停的行为, 只有播放器可以请求连续播放.
 const handleSelect = (val: PostVideoTocTree) => {
     if (val.is_chapter || !val.file_id_hash) return
-    void switchVideoProgress(val.file_id_hash)
+    void switchVideoProgress(val)
     manager.setIsShowToc(false)
 }
 </script>
