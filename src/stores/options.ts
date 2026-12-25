@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 网站配置选项
+ * Description : 网站配置选项及导航列表、菜单与本地缓存同步
  */
 
 import { acceptHMRUpdate, defineStore } from "pinia"
@@ -415,13 +415,8 @@ export const useOptionsStore = defineStore("options", {
                 // head 格式化后存储本地
                 this.head = await formatHeadInfo(this.app_options)
 
-                // navList 格式化后存储本地
-                // bugfix(260827 app-nav 报错): 后端未配置 nav 键时无防护访问 .value 会抛
-                // "Cannot read properties of undefined (reading 'value')", 容错为空列表
-                this.navList = await formatNavList(this.app_options.nav?.value)
-
-                // navObj 格式化后存储本地
-                this.navObj = await formatNavObj(this.navList)
+                // bugfix(260827 app-nav 报错): 后端未配置 nav 键时按空列表处理.
+                this.setNavigation(this.app_options.nav?.value)
 
                 // footer 格式化后存储本地
                 this.footer = await formatFooterInfo(this.app_options)
@@ -516,6 +511,16 @@ export const useOptionsStore = defineStore("options", {
 
                 faviconLink.href = neoHref
             }
+        },
+
+        /**
+         * 回源和保存成功后共用同一份导航快照, 同步后台全量列表和前台启用项.
+         * @param navJson - 已保存的导航 JSON, 缺省时同时清空两份本地缓存.
+         * @throws 导航 JSON 解析失败时抛出异常.
+         */
+        setNavigation(navJson: string | undefined | null): void {
+            this.navList = formatNavList(navJson)
+            this.navObj = formatNavObj(this.navList)
         },
 
         // 设置导航激活索引
@@ -624,19 +629,16 @@ const formatHeadInfo = async (data: GetAPPOptionResponse): Promise<HeadProps> =>
 }
 
 // 将导航字符串转换为数组
-const formatNavList = async (navStr: string | undefined | null): Promise<NavItemProps[]> => {
-    // 如果 navStr 为空, 则返回空数组
-    if (!navStr) return []
-
-    // 将字符串转换为 json 对象
-    const navList = JSON.parse(navStr)
+const formatNavList = (navStr: string | undefined | null): NavItemProps[] => {
+    // 缺少导航时也要写回空数组, 防止本地回放恢复旧导航.
+    const navList: NavItemProps[] = navStr ? JSON.parse(navStr) : []
 
     // 将 navList 按照 index 升序排序
     // oxlint-disable-next-line unicorn/no-array-sort
     const navListOrder = navList.sort((a: NavItemProps, b: NavItemProps) => {
         // 将 index 转换为数字
         const indexA = parseInt(a.index) || 0
-        const indexB = parseInt(b.index) || 1
+        const indexB = parseInt(b.index) || 0
         return indexA - indexB
     })
 
@@ -647,7 +649,7 @@ const formatNavList = async (navStr: string | undefined | null): Promise<NavItem
 }
 
 // 将导航数组转换为对象
-const formatNavObj = async (navList: NavItemProps[]): Promise<Record<string, NavItemProps>> => {
+const formatNavObj = (navList: NavItemProps[]): Record<string, NavItemProps> => {
     const navObj: Record<string, NavItemProps> = {}
     navList.forEach((nav) => {
         // 跳过未启用的导航

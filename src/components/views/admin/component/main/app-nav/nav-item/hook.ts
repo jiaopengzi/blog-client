@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 导航项表单校验规则
+ * Description : 导航项表单校验规则, 允许省略内置图标和自定义图标
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -14,11 +14,15 @@ import type { Reactive } from "vue"
 
 import { Target } from "@/api/common"
 import { imageURLRequiredValidatorFunc } from "@/components/common/base-config-form"
-import { IconKeys } from "@/components/common/icons"
 import { checkIconKeys } from "@/components/common/icons"
 
 import type { NavItemProps } from "./types"
 
+/**
+ * 创建导航项校验规则.
+ * @param formDataResult - 当前导航草稿, 索引和父级索引需要相互校验.
+ * @returns Element Plus 表单规则, 校验错误由字段回调报告.
+ */
 export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: FormRules<NavItemProps> } {
     const rules = reactive<FormRules<NavItemProps>>({
         index: [
@@ -45,6 +49,7 @@ export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: For
             {
                 required: true,
                 message: "请输入文字",
+                whitespace: true,
                 trigger: "blur",
             },
         ],
@@ -52,6 +57,7 @@ export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: For
             {
                 required: true,
                 message: "请输入目的",
+                whitespace: true,
                 trigger: "blur",
             },
         ],
@@ -100,10 +106,7 @@ export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: For
         "icon.name": [
             {
                 validator: (rule: any, value: any, callback: any) => {
-                    const isIconKey = checkIconKeys(value as IconKeys)
-                    if (value === "" || value === null || value === undefined) {
-                        callback()
-                    } else if (!isIconKey) {
+                    if (value && !checkIconKeys(value)) {
                         callback(new Error("请输入正确的内置图标"))
                     } else {
                         callback()
@@ -114,7 +117,8 @@ export function useNavItem(formDataResult: Reactive<NavItemProps>): { rules: For
         ],
         "icon.src": [
             {
-                validator: imageURLRequiredValidatorFunc,
+                // 旧配置可能没有 src, 公共图片校验器用空字符串表示未配置.
+                validator: (rule, value, callback) => imageURLRequiredValidatorFunc(rule, value ?? "", callback),
                 trigger: "blur",
             },
         ],

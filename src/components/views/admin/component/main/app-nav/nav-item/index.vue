@@ -3,10 +3,11 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 导航按钮
+ * Description : 导航项编辑与预览, 校验时保持输入区宽度和页面位置
 -->
 
 <template>
+    <!-- 父页面并行校验全部导航并汇总错误. 各项只显示字段提示, 避免争抢滚动位置或插入状态图标挤压输入区. -->
     <el-form
         label-position="left"
         :label-width="labelWidth ? `${labelWidth}px` : '100px'"
@@ -15,9 +16,6 @@
         :rules="rules"
         class="nav-form"
         size="default"
-        status-icon
-        :scroll-to-error="true"
-        :scroll-into-view-options="{ behavior: 'smooth', block: 'center' }"
         :style="{ width: formWidth ? `${formWidth}px` : '100%' }"
     >
         <el-form-item label="索引" prop="index">
