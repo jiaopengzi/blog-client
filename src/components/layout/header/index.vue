@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 头部
+ * Description : 站点顶部导航与窄屏菜单布局
 -->
 
 <template>
@@ -217,6 +217,38 @@ const scrollData: Ref<ScrollData> = useScrollActions(scrollUpAction, scrollDownA
             fill: var(--el-text-color-primary);
             background-color: var(--jpz-bg-color-page);
         }
+    }
+}
+// 极窄视口优先保留两侧按钮的点击范围, 中间标志随可用宽度等比缩小.
+@media (width < 320px) {
+    .header-container {
+        left: 0;
+    }
+    .header-main-phone {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr) 40px;
+        box-sizing: border-box;
+        padding-inline: 3vw;
+        .phone-item {
+            margin: 0;
+        }
+        .btn-menu {
+            display: grid;
+            place-items: center;
+            padding: 0;
+            height: 40px;
+        }
+        .logo-container :deep(a) {
+            min-width: 0;
+        }
+        .logo-container :deep(.logo) {
+            display: block;
+            max-width: 100%;
+            object-fit: contain;
+        }
+    }
+    .phone-side-nav {
+        width: min(232px, 100vw - 44px);
     }
 }
 </style>

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 样式导入
+ * Description : 页脚布局与窄屏图片排列
  */
 
 @use "@/assets/scss/platform/_phone.scss" as phone;
@@ -173,6 +173,21 @@
     @include respond-to("phone") {
         width: 100%;
         margin-bottom: 20px;
+    }
+}
+
+// 页脚图片及左右间距在小屏会撑宽整个页面, 使顶部导航和视频控件超出屏幕.
+@media (width < 320px) {
+    .footer-root {
+        height: auto;
+    }
+    .footer-m ul {
+        max-width: 100%;
+        flex-wrap: wrap;
+        gap: 12px;
+        li {
+            margin: 0;
+        }
     }
 }
 

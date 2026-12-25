@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 导航按钮样式
+ * Description : 导航菜单样式与窄屏侧栏宽度适配
  */
 
 @use "@/assets/scss/platform/_phone.scss" as phone;
@@ -118,6 +118,9 @@
         .el-menu--vertical:not(.el-menu--collapse) {
             width: 240px;
             height: calc(100vh - phone.$height-header - 170px);
+            @media (width < 320px) {
+                width: 100%;
+            }
         }
     }
 }

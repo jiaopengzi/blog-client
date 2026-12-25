@@ -3,12 +3,13 @@
  * @Author       : jiaopengzi
  * @Blog         : https://jiaopengzi.com
  * @Copyright    : Copyright (c) 2025 by jiaopengzi, All Rights Reserved. 
- * @Description  : phone 相关样式
+ * @Description  : 手机端断点与布局参数, 覆盖 320px 以下的窄视口
  */
 
 $scrollbar-y-width: 6px; // Y 轴滚动条宽度
 $scrollbar-x-height: 6px; // X 轴滚动条宽度
-$min-width: "320px";
+// 与 getDeviceType 一致, 低于平板断点的视口全部使用手机布局.
+$min-width: "0px";
 $max-width: "767px";
 
 $width-page: 100vw;
