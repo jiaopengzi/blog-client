@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 工具栏 hook
+ * Description : 编辑器工具栏命令、快捷键和原生表情插入
  */
 
 import { useMagicKeys } from "@vueuse/core"
@@ -23,6 +23,15 @@ import { CommandsKey, markdownEditorCommands } from "../command"
 import { Alerts, type EditorToolbarButton, type PayTagItem, type TableRowCol } from "../components/toolbar"
 import { EditorStateManager } from "../state"
 
+/**
+ * useToolbar 将工具栏操作和快捷键转换为编辑器命令.
+ * @param mdLayoutRef - 网页全屏使用的布局容器.
+ * @param mdContainerRef - 接收工具栏高度的编辑器容器.
+ * @param stateManager - 当前编辑器的状态管理器.
+ * @param isEnableCopyCache - 复制前是否校验预处理缓存.
+ * @param getCopyState - 读取复制缓存及预处理状态.
+ * @returns 工具栏按钮列表和各操作的事件处理函数.
+ */
 export function useToolbar(
     mdLayoutRef: Ref<HTMLElement | null>,
     mdContainerRef: Ref<HTMLElement | null>,
@@ -285,7 +294,7 @@ export function useToolbar(
             commandName: CommandsKey.Emoji,
             customContent: {
                 prefix: "",
-                content: emoji.i,
+                content: emoji.native,
                 suffix: "",
             },
             time: new Date(),

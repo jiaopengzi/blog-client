@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 表情组件
+ * Description : 编辑器工具栏的原生表情选择器
 -->
 
 <template>
@@ -21,7 +21,7 @@
             <j-icon :name="icon" custom-class="iconfont" />
         </template>
 
-        <EmojiPicker :native="true" @select="onSelectEmoji" />
+        <EmojiPicker set="native" @select="onSelectEmoji" />
     </el-popover>
 </template>
 
