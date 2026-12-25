@@ -2,7 +2,7 @@
  * FilePath    : blog-client\src\composables\useDetailLoginRefresh.ts
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
- * Description : 详情页登录态复拉校准 (bug01 260829-08 / bug02 260903-02)
+ * Description : 详情页首屏及跨标签切换账号后的付费内容校准
  */
 
 /**
@@ -16,7 +16,7 @@
  *   完成后移除标记一次性展示; 提示标记过期(refresh 失败实际为匿名)时直接沿用 SSR 数据.
  */
 
-import { onMounted } from "vue"
+import { onMounted, watch } from "vue"
 
 import { LocalStorageKey } from "@/stores/local"
 import { useUserStore } from "@/stores/user"
@@ -32,6 +32,15 @@ export function useDetailLoginRefresh(refresh: () => Promise<void> | void): Prom
     // 登录态提示标记 (登录/refresh 成功时写入, 登出时清除; 与列表页同源, 见 stores/user.ts)
     // SSR 侧恒为 false, 水合期间客户端同步读取 (此时 localStorage 可用)
     const hasLoginHint = import.meta.client && typeof localStorage !== "undefined" && localStorage.getItem(LocalStorageKey.LoginHint) === "1"
+    const user = useUserStore()
+    let initialized = false
+    // 跨标签登出或换号时按当前身份复拉详情, 重新计算视频和付费正文权限. 正常令牌轮换不刷新.
+    watch(
+        () => (user.isLogin ? user.getUserID : null),
+        () => {
+            if (initialized) void refresh()
+        },
+    )
 
     // bug02(260903-02): 完成信号 — 匿名路径同样 resolve, 忽略返回值的既有调用方 (page/[customPath]) 行为不变
     // (resolveDone 在 Promise executor 内必然被赋值, 用明确赋值断言免去 no-op 初值)
@@ -56,7 +65,8 @@ export function useDetailLoginRefresh(refresh: () => Promise<void> | void): Prom
             }
 
             try {
-                if (useUserStore().isLogin) {
+                initialized = true
+                if (user.isLogin) {
                     // 带 token 复拉详情: 已购内容/私有内容以登录态为准 (postData prop 变化驱动 PostDetail 重应用)
                     await refresh()
                 }
@@ -65,6 +75,7 @@ export function useDetailLoginRefresh(refresh: () => Promise<void> | void): Prom
                 document.documentElement.removeAttribute("data-list-pending")
             }
         } finally {
+            initialized = true
             resolveDone()
         }
     })

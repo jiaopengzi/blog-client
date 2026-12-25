@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 按播放顺序显示嵌套视频, 支持章节和集号搜索及当前集高亮
+ * Description : 显示嵌套视频与搜索结果, 支持重选当前集取消切换
 -->
 <template>
     <div ref="toc" class="video-toc" tabindex="-1" @click.self="emit('close')" @keydown.esc="handleEscape">
@@ -87,6 +87,7 @@ const {
 
 const emit = defineEmits<{
     "video-select": [node: Tree]
+    reselect: []
     close: []
 }>()
 
@@ -183,8 +184,10 @@ const handleEscape = (event: KeyboardEvent) => {
     else emit("close")
 }
 const selectVideo = (node: Tree) => {
-    if (isCurrent(node)) emit("close")
-    else emit("video-select", node)
+    if (isCurrent(node)) {
+        emit("reselect")
+        emit("close")
+    } else emit("video-select", node)
 }
 
 const locateCurrent = () => {

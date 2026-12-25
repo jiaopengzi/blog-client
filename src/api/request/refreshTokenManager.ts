@@ -3,33 +3,24 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : refresh token 管理器, 跟踪刷新状态、订阅者和已重试请求 (阶段 1 重写: 去除 axios 依赖)
+ * Description : 同一账号会话并发刷新去重及请求重放跟踪
  */
 
 import type { RequestConfig } from "./ofetch"
 
-let isRefreshing = false
-
-// 刷新结果订阅队列, 刷新成功后会通知所有等待的请求重试
-let subscribers: Array<(token: string | null, success: boolean) => void> = []
+let pending: { session: symbol; task: Promise<boolean> } | undefined
 
 // 跟踪已经重试过的请求, 避免在请求对象上直接写入 _retry 属性
 const retriedRequests = new WeakSet<object>()
 
-export const getIsRefreshing = () => isRefreshing
-
-export const setIsRefreshing = (v: boolean) => {
-    isRefreshing = v
-}
-
-export const subscribeTokenRefresh = (cb: (token: string | null, success: boolean) => void) => {
-    subscribers.push(cb)
-}
-
-// 通知所有订阅者刷新结果, 并清空订阅队列
-export const notifyRefreshed = (token: string | null, success: boolean) => {
-    subscribers.forEach((cb) => cb(token, success))
-    subscribers = []
+// 新账号不等待旧会话的刷新, 旧请求收尾也不能清除新会话的刷新任务.
+export function refreshForSession(session: symbol, refresh: () => Promise<boolean>) {
+    if (pending?.session === session) return pending.task
+    const task = refresh().finally(() => {
+        if (pending?.task === task) pending = undefined
+    })
+    pending = { session, task }
+    return task
 }
 
 export const hasRetriedRequest = (req: RequestConfig) => retriedRequests.has(req)

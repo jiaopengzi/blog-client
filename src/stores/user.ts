@@ -3,13 +3,13 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 用户信息 store
+ * Description : 用户信息与跨标签账号切换时的身份隔离
  */
 
 import { acceptHMRUpdate, defineStore } from "pinia"
 
 import { SocialLoginType } from "@/api/common"
-import { tabSyncManager } from "@/api/request/tabSyncManager"
+import { tabSyncManager, tokenUserID } from "@/api/request/tabSyncManager"
 import { handleResErr, type Res, ResponseCode, type ResResponse } from "@/api/response"
 import { accessTokenRefreshAPI } from "@/api/user/accessTokenRefresh"
 import type { AccessTokenResponse } from "@/api/user/common"
@@ -135,8 +135,10 @@ export const useUserStore = defineStore("user", {
     actions: {
         // 刷新 access token
         async accessTokenRefresh(isRefreshPage: boolean = true): Promise<boolean> {
+            const session = tabSyncManager.session
             // 尝试从其他标签获取 token, 避免触发 refresh 导致 JWI 轮换
             const syncedToken = await tabSyncManager.requestTokenFromOtherTabs()
+            if (session !== tabSyncManager.session) return false
             if (syncedToken) {
                 await tabSyncManager.setTokenSilently(syncedToken)
                 return true
@@ -150,6 +152,7 @@ export const useUserStore = defineStore("user", {
                 return false
             }
 
+            if (session !== tabSyncManager.session) return false
             if (res.data.code === ResponseCode.UserAccessTokenRefreshSuccess) {
                 // 成功刷新访问令牌
                 this.setAccessToken(res.data.data.access_token)
@@ -181,6 +184,17 @@ export const useUserStore = defineStore("user", {
         setAccessToken(accessToken: string) {
             if (this.accessToken === accessToken) return
 
+            const previousID = this.isLogin ? this.getUserID : tokenUserID(this.accessToken)
+            if (!previousID || tokenUserID(accessToken) !== previousID) {
+                tabSyncManager.invalidateSession()
+                getUserInfoPromise = null
+                if (this.isLogin) {
+                    // 身份切换必须先撤销登录态和旧权限, 避免旧播放器使用新令牌补报. 保留未保存的编辑状态.
+                    this.isLogin = false
+                    this.$patch({ ...createEmptyUserInfoStore(), isEditing: this.isEditing, isSetupDB: this.isSetupDB })
+                    safeLocalStorage.removeItem(LocalStorageKey.PostDetailEditEnable)
+                }
+            }
             this.accessToken = accessToken
 
             if (tabSyncManager.shouldSkipBroadcast()) return
@@ -263,28 +277,31 @@ export const useUserStore = defineStore("user", {
                 return getUserInfoPromise
             }
 
-            getUserInfoPromise = (async () => {
+            const pending = (async () => {
                 // 对齐 SPA: 刷新页面/新标签无内存 token 时, 先尝试经 refresh_token cookie
                 // 换取新 access token (SPA 由 axios 401 拦截器等效触发); 恢复成功继续拉用户信息,
                 // 失败则保持未登录 (守卫跳登录), 与 SPA 行为一致
                 if (!this.accessToken) {
                     const refreshed = await this.accessTokenRefresh(false)
-                    if (!refreshed) {
+                    if (!refreshed && !this.accessToken) {
                         this.$patch(createEmptyUserInfoStore())
                         return
                     }
                 }
 
+                const session = tabSyncManager.session
                 const userInfoStore: UserInfoStore = await apiGetUserInfoByToken(this.accessToken)
+                if (session !== tabSyncManager.session) return
                 if (!userInfoStore.isLogin && this.isLogin) {
                     return
                 }
-                this.$patch(userInfoStore)
+                // 获取资料期间可能已经发生同账号令牌续期, 不用旧令牌覆盖新值.
+                this.$patch({ ...userInfoStore, accessToken: userInfoStore.isLogin ? this.accessToken : "", isEditing: this.isEditing })
             })().finally(() => {
-                getUserInfoPromise = null
+                if (getUserInfoPromise === pending) getUserInfoPromise = null
             })
-
-            return getUserInfoPromise
+            getUserInfoPromise = pending
+            return pending
         },
 
         // 修改是否显示绑定邮箱弹窗

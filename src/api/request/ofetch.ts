@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 统一请求层, 支持按需在页面离开时继续发送小型请求
+ * Description : 统一请求层, 支持离页发送及账号切换时的重试隔离
  */
 
 /**
@@ -25,6 +25,7 @@ import { useUserStore } from "@/stores/user"
 
 import { resolveApiBase } from "./base"
 import { handleAccessTokenRefresh, handleSetupStatus, handleUserLoggedInElsewhere } from "./ofetchHandlers"
+import { tabSyncManager } from "./tabSyncManager"
 import type { ReqProgressEvent } from "./types"
 
 // ---------------------------------------------------------------------------
@@ -168,7 +169,9 @@ function parseXhrHeaders(raw: string): Record<string, string> {
 }
 
 // 成功响应的统一业务处理: token 刷新重放 + 异地登录提示 (与 ofetch 原路径共用)
-async function applyResponseHandlers<T>(shaped: OfetchResponse<T>, config: RequestConfig): Promise<OfetchResponse<T>> {
+async function applyResponseHandlers<T>(shaped: OfetchResponse<T>, config: RequestConfig, session: symbol): Promise<OfetchResponse<T>> {
+    // 旧会话返回的令牌错误不能触发新账号的刷新、重放或登出.
+    if (session !== tabSyncManager.session) return shaped
     // 业务级 token 刷新逻辑 (服务端直接跳过, 不刷新不重试)
     const refreshResult = await handleAccessTokenRefresh(shaped, config)
     if (refreshResult !== undefined) {
@@ -176,7 +179,11 @@ async function applyResponseHandlers<T>(shaped: OfetchResponse<T>, config: Reque
     }
 
     // 用户在其他设备登录的处理 (只执行一次)
-    if ((shaped.data as { code?: number } | null)?.code === ResponseCode.UserLoggedInElsewhere && !isShowUserLoggedInElsewhere) {
+    if (
+        session === tabSyncManager.session &&
+        (shaped.data as { code?: number } | null)?.code === ResponseCode.UserLoggedInElsewhere &&
+        !isShowUserLoggedInElsewhere
+    ) {
         isShowUserLoggedInElsewhere = true
         await handleUserLoggedInElsewhere(shaped)
     }
@@ -191,6 +198,7 @@ async function applyResponseHandlers<T>(shaped: OfetchResponse<T>, config: Reque
 function requestWithXhrProgress<T>(url: string, config: RequestConfig): Promise<OfetchResponse<T>> {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest()
+        const session = tabSyncManager.session
         const method = (config.method || "get").toUpperCase()
         const isFormData = typeof FormData !== "undefined" && config.data instanceof FormData
 
@@ -232,7 +240,7 @@ function requestWithXhrProgress<T>(url: string, config: RequestConfig): Promise<
             }
 
             if (xhr.status >= 200 && xhr.status < 300) {
-                applyResponseHandlers(shaped, config).then(resolve, reject)
+                applyResponseHandlers(shaped, config, session).then(resolve, reject)
                 return
             }
 
@@ -297,6 +305,7 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
     // 显式传 "multipart/form-data" (无 boundary) 会让分片上传等 multipart 请求无效:
     // dev 代理直接重置连接、后端解析失败 (axios 对 FormData 同样剥除用户设置的 Content-Type).
     const isFormData = typeof FormData !== "undefined" && config.data instanceof FormData
+    const session = tabSyncManager.session
     const requestHeaders = buildHeaders(config.headers)
     if (isFormData) {
         delete requestHeaders["content-type"]
@@ -314,7 +323,7 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
 
     try {
         const res = await http.raw<T>(url, opts)
-        return await applyResponseHandlers(shapeResponse(res, config), config)
+        return await applyResponseHandlers(shapeResponse(res, config), config, session)
     } catch (err) {
         const fetchError = err as FetchError
 
@@ -322,10 +331,15 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
         // (无响应 Failed to fetch, 请求未真正到达服务端). GET 已由 ofetch 默认重试覆盖;
         // 写方法默认不重试, 这里仅对"无响应"错误补一次重试; 有响应 (4xx/5xx) 不重试,
         // 避免服务端已处理但响应丢失时重复提交写操作.
-        if (typeof window !== "undefined" && !fetchError.response && isPayloadMethod((config.method || "get").toUpperCase())) {
+        if (
+            typeof window !== "undefined" &&
+            session === tabSyncManager.session &&
+            !fetchError.response &&
+            isPayloadMethod((config.method || "get").toUpperCase())
+        ) {
             try {
                 const retryRes = await http.raw<T>(url, opts)
-                return await applyResponseHandlers(shapeResponse(retryRes, config), config)
+                return await applyResponseHandlers(shapeResponse(retryRes, config), config, session)
             } catch {
                 // 重试仍失败, 继续走下方错误塑形与抛出
             }

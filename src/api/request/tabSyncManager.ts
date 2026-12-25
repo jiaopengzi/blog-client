@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 跨标签 token 同步管理器
+ * Description : 跨标签令牌同步、账号切换及过期会话隔离
  */
 
 import { getActivePinia } from "pinia"
@@ -47,25 +47,23 @@ interface TabSyncTokenClearedMessage {
 
 type TabSyncMessage = TabSyncRequestMessage | TabSyncResponseMessage | TabSyncTokenUpdatedMessage | TabSyncTokenClearedMessage
 
-/**
- * isAccessTokenExpired 解析 JWT payload 的 exp 声明, 判断 access token 是否已过期.
- * 预留 5 秒缓冲, 避免临近过期的 token 被共享后立刻失效.
- * @param token - access token 字符串.
- * @returns true 表示已过期; 非 JWT 或解析失败时返回 false (按未过期处理).
- */
-function isAccessTokenExpired(token: string): boolean {
+// 仅用于判断本地会话是否切换及是否可分享令牌, 实际身份和权限仍由后端校验.
+function readTokenClaims(token: string): { exp?: unknown; user_id?: unknown } | undefined {
+    if (!token) return
     try {
         const payloadSegment = token.split(".")[1] || ""
         const normalized = payloadSegment.replace(/-/g, "+").replace(/_/g, "/")
         const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4)
-        const payload = JSON.parse(atob(padded)) as { exp?: unknown }
-        const exp = Number(payload.exp)
-
-        return Number.isFinite(exp) && exp * 1000 <= Date.now() + 5000
+        return JSON.parse(atob(padded))
     } catch {
-        // 解析失败按未过期处理, 避免误伤正常 token
-        return false
+        return undefined
     }
+}
+
+// 后端 CustomClaims.UserID 是字符串. 不转为数字, 避免大整数 ID 精度丢失.
+export function tokenUserID(token: string): string | undefined {
+    const id = readTokenClaims(token)?.user_id
+    return typeof id === "string" && id ? id : undefined
 }
 
 /**
@@ -75,6 +73,17 @@ function isAccessTokenExpired(token: string): boolean {
  */
 class TabSyncManager {
     private channel: BroadcastChannel | null = null
+    private currentSession = Symbol("account")
+
+    get session() {
+        return this.currentSession
+    }
+
+    // 切换身份后, 之前询问的令牌及等待刷新的请求不能再沿用.
+    invalidateSession(): void {
+        this.currentSession = Symbol("account")
+        for (const resolve of this.pendingRequests.values()) resolve(null)
+    }
 
     /** requestId → resolve 回调; 用于将异步 postMessage 响应映射回对应的 Promise */
     private pendingRequests = new Map<string, (token: string | null) => void>()
@@ -207,7 +216,14 @@ class TabSyncManager {
                 this.handleTokenResponse(message) // 收到其他标签给的 token → 唤醒等待中的 Promise
                 return
             case TabSyncMessageType.TOKEN_UPDATED:
-                await this.setTokenSilently(message.token) // 其他标签 refresh 成功 → 静默写入本标签
+                await this.setTokenSilently(message.token)
+                // 初次挂载时由 initStores 负责恢复身份. 已挂载的匿名页和切换账号的标签需重取用户权限.
+                if (message.token && !useUserStore().isLogin) {
+                    const { isInitStoresReady, getInitStoresPromise } = await import("@/stores/init")
+                    if (!isInitStoresReady()) await getInitStoresPromise()
+                    const user = useUserStore()
+                    if (!user.isLogin && user.accessToken === message.token) await user.getUserInfoByToken()
+                }
                 return
             case TabSyncMessageType.TOKEN_CLEARED:
                 await this.setTokenSilently("") // 其他标签退出登录 → 清空本标签 token
@@ -227,7 +243,8 @@ class TabSyncManager {
         const token = this.getCurrentAccessToken()
         if (!token || !this.channel) return
 
-        if (isAccessTokenExpired(token)) {
+        const exp = Number(readTokenClaims(token)?.exp)
+        if (Number.isFinite(exp) && exp * 1000 <= Date.now() + 5000) {
             return
         }
 

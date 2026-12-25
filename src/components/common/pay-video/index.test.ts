@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 付费播放器目录搜索、权限标记、手动切集及异步连播意图回归
+ * Description : 付费播放器目录搜索、权限、选集撤销及异步连播意图回归
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -88,6 +88,27 @@ it("目录搜索不重载权限与进度, 选集后沿用原视频 ID 恢复历�
         expect(video.element.currentTime).toBe(17)
         expect(wrapper.get(".episode-item-active .episode-index").text()).toBe("2")
         expect(wrapper.get(".play-pause").attributes("aria-label")).toBe("播放")
+    } finally {
+        wrapper.unmount()
+    }
+})
+
+it.each(["集数栏", "目录"])("06 %s 重新选择原集时撤销未完成的切集", async (entry) => {
+    const wrapper = mount(PayVideo, { props: { postId: "post-1", isPaid: true, toc: makeToc() } })
+    try {
+        await flushPromises()
+        const response = Promise.withResolvers<unknown>()
+        episodeProgress.mockReturnValueOnce(response.promise)
+        await wrapper.findAll(".episode-list > div")[1]!.trigger("click")
+        if (entry === "目录") {
+            await wrapper.get('button[aria-label="视频目录"]').trigger("click")
+            await wrapper.get(".episode[aria-current]").trigger("click")
+        } else await wrapper.get(".episode-item-active").trigger("click")
+        response.resolve({ data: { code: ResponseCode.GetUserVideoProgressNoData } })
+        await flushPromises()
+        expect(episodeProgress).toHaveBeenCalledOnce()
+        expect(wrapper.get("video").attributes("src")).toBe("/first.mp4")
+        expect(wrapper.get('[aria-label="下一集"]').attributes("disabled")).toBeUndefined()
     } finally {
         wrapper.unmount()
     }

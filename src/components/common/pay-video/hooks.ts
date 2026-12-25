@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 付费合集权限标记、断点保护、按集号定位和可撤销的连续播放
+ * Description : 付费合集权限标记、跨账号断点隔离、同源选集和可撤销的连续播放
  */
 
 import { computed, nextTick, onScopeDispose, type Ref, ref, watch } from "vue"
@@ -13,11 +13,11 @@ import { ResponseCode } from "@/api/response"
 import { getUserPostVideoProgressAPI } from "@/api/video/getUserPostVideoProgress"
 import { getVideosIsFreeAPI, type GetVideosIsFreeRequest, type GetVideosIsFreeResponse } from "@/api/video/getVideosIsFree"
 import { useVideoWatermark } from "@/components/hooks/useVideoWatermark"
-import { MediaTypes, PlayerStateManager } from "@/components/player"
+import { MediaTypes, PlayerStateManager, PlayStatus } from "@/components/player"
 
 import type { VideoTocMapByFileIdHash, VideoTocMapByOrder } from "../video-toc-tree-base"
 import { useVideoTocTree } from "../video-toc-tree-base"
-import { readEpisodeTime, useWatchProgress } from "./watchProgress"
+import { readEpisodeTime, useWatchProgress, type RecoverProgress } from "./watchProgress"
 
 /**
  * @description: 判断当前错误是否为未拿到 HTTP response 的瞬时请求失败, 例如文章切换时的中断请求.
@@ -121,24 +121,21 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
     })
 
     // 同一组件可能被下一篇文章复用. 目录替换后立刻作废旧请求, 防止旧视频在新文章下加载或写入进度.
-    watch(
-        [postId, localTreeList],
-        () => {
-            recording.finish()
-            pendingSelection.value = undefined
-            currentVideoOrder.value = 0
-            currentTreeId.value = 0
-            manager.stop()
-            manager.setIsShowToc(false)
-            manager.setShowError(false)
-            manager.setVideoID("")
-            manager.setSrc("")
-            manager.setPoster("")
-            manager.setCurrentTime(0)
-            manager.setUserInput(false)
-        },
-        { flush: "sync" },
-    )
+    function resetVideo() {
+        recording.finish()
+        pendingSelection.value = undefined
+        currentVideoOrder.value = 0
+        currentTreeId.value = 0
+        manager.stop()
+        manager.setIsShowToc(false)
+        manager.setShowError(false)
+        manager.setVideoID("")
+        manager.setSrc("")
+        manager.setPoster("")
+        manager.setCurrentTime(0)
+        manager.setUserInput(false)
+    }
+    watch([postId, localTreeList], resetVideo, { flush: "sync" })
 
     // 卸载后不可再应用晚到的选集结果.
     onScopeDispose(() => {
@@ -207,7 +204,7 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
         return order === undefined ? undefined : localMapByOrder.value[order]
     }
 
-    function setVideoAndProgress(video: PostVideoTocTree, currentTime: number, recover?: () => Promise<number | undefined>, fromPost = false) {
+    function setVideoAndProgress(video: PostVideoTocTree, currentTime: number, recover?: RecoverProgress, fromPost = false) {
         if (!video.file_id_hash) return
         recording.finish()
         currentVideoOrder.value = video.video_order ?? 1
@@ -231,10 +228,8 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
         let history: Awaited<ReturnType<typeof readPostTime>>
         try {
             if (refreshFree) await updateVideosIsFree()
-            const pending = recording.pendingWrite()
-            if (pending) await pending
             if (pendingSelection.value !== request) return
-            if (postID) history = await readPostTime(postID)
+            if (postID) history = recording.pendingPost(postID) ?? (await readPostTime(postID))
         } catch (error) {
             if (!isTransientRequestError(error)) console.warn("获取视频播放进度失败", error)
         }
@@ -246,12 +241,19 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
             const hash = first.file_id_hash
             const recover = async () => {
                 const previous = await readPostTime(postID)
-                if (!previous || (previous.hash && previous.hash !== hash)) return
-                return previous.time
+                if (!previous) return
+                if (!previous.hash || previous.hash === hash) return { time: previous.time }
+                // 保留文章最近观看的集数, 对临时播放的首集单独恢复和保存.
+                const time = await readEpisodeTime(hash)
+                if (time !== undefined) return { time, episodeOnly: true }
             }
             setVideoAndProgress(first, 0, history ? undefined : recover)
         }
         pendingSelection.value = undefined
+    }
+
+    function cancelSelection() {
+        if (state.videoID) pendingSelection.value = undefined
     }
 
     // 只读目录和集数栏传原节点. 兼容按文件哈希发起的旧调用, 绝不按搜索结果的下标重排.
@@ -260,21 +262,41 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
             typeof target === "string" ? firstByHash(target) : typeof target.video_order === "number" ? localMapByOrder.value[target.video_order] : undefined
         const hash = video?.file_id_hash
         if (!hash || (typeof target !== "string" && target.file_id_hash !== hash)) return
+        // 两个目录节点可以共用同一媒体. 没有换源时保留播放位置、待保存记录和鉴权错误.
+        const type = video.video_type || MediaTypes.HLS
+        if (hash === state.videoID && type === state.mediaType && (type === MediaTypes.HLS || (video.video_src || "") === state.src)) {
+            cancelSelection()
+            if (video.video_order === currentVideoOrder.value) return
+            const intent = getPlaybackIntent?.() ?? (play ? "play" : "pause")
+            if (intent === "cancel") return
+            currentVideoOrder.value = video.video_order ?? 1
+            currentTreeId.value = video.id
+            manager.setPoster(video.poster || "")
+            if (state.showError) return
+            if (state.playStatus === PlayStatus.ENDED) {
+                manager.setUserInput(true)
+                manager.setCurrentTime(0)
+            }
+            if (intent === "play") manager.play()
+            else manager.pause()
+            return
+        }
         const request = Symbol("episode-progress")
         pendingSelection.value = request
         let time: number | undefined
         try {
-            const pending = recording.pendingWrite()
-            if (pending) await pending
-            if (pendingSelection.value !== request) return
-            time = await readEpisodeTime(hash)
+            time = recording.pendingTime(hash) ?? (await readEpisodeTime(hash))
         } catch (error) {
             if (!isTransientRequestError(error)) console.warn("获取视频播放进度失败", error)
         }
         if (pendingSelection.value !== request) return
         const intent = getPlaybackIntent?.() ?? (play ? "play" : "pause")
         if (intent !== "cancel") {
-            setVideoAndProgress(video, time ?? 0, time === undefined ? () => readEpisodeTime(hash) : undefined)
+            const recover = async () => {
+                const previous = await readEpisodeTime(hash)
+                if (previous !== undefined) return { time: previous }
+            }
+            setVideoAndProgress(video, time ?? 0, time === undefined ? recover : undefined)
             if (intent === "play") {
                 await nextTick()
                 if (pendingSelection.value !== request) return
@@ -292,10 +314,14 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
     }
 
     // 登录恢复可能晚于播放器挂载. 切换账号后废弃旧历史, 由当前登录态重新读取.
-    watch(recording.account, () => {
-        pendingSelection.value = undefined
-        if (localVideoOrders.value.length && postId.value) void setCurrentVideoProgress(postId.value)
-    })
+    watch(
+        recording.account,
+        () => {
+            resetVideo()
+            if (localVideoOrders.value.length && postId.value) void setCurrentVideoProgress(postId.value)
+        },
+        { flush: "sync" },
+    )
 
     // 获取当前视频和进度
     const fetchData = async () => {
@@ -330,6 +356,7 @@ export function usePayVideo(localTreeList: Ref<PostVideoTocTree[]>, postId: Ref<
         setVideoAndProgress,
         setCurrentVideoProgress,
         switchVideoProgress,
+        cancelSelection,
         episodes,
         changeEpisode,
         currentVideoOrder,

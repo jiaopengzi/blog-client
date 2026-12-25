@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 依照播放索引显示集数, 权限图标和已确认的当前集
+ * Description : 显示集号与权限标记, 再次点击当前集撤销等待中的切集
 -->
 
 <template>
@@ -38,6 +38,7 @@ const { isPaid, episodeList, currentVideoOrder = 1 } = defineProps<VideoEpisodeP
 
 const emit = defineEmits<{
     (event: "video-select", val: PostVideoTocTree): void
+    (event: "reselect"): void
 }>()
 
 const episodes = computed(() => {
@@ -52,6 +53,7 @@ const effectivePaid = computed(() => isPaid || (episodes.value.length > 0 && epi
 // 请求进度期间父级仍在播放上一集. 等待父级确认集号, 避免重复文件或过期请求导致高亮错位.
 const handleSelect = (node: PostVideoTocTree) => {
     if (node.video_order !== currentVideoOrder) emit("video-select", node)
+    else emit("reselect")
 }
 </script>
 <style scoped lang="scss">

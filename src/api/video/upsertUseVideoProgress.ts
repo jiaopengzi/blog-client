@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 保存用户单一视频观看进度
+ * Description : 限时补报单个视频进度, 保留合集原来的观看位置
  */
 
 import { request, routerGroup } from "@/api/request"
@@ -19,6 +19,8 @@ export function upsertUserVideoProgressAPI(requestData: UpsertUserVideoProgressR
     return request({
         url: `${routerGroup}/video/upsert-user-video-progress`,
         method: "post",
+        keepalive: true,
+        timeout: 5000,
         data: requestData,
     })
 }

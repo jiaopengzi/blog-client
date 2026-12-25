@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 付费合集断点保护、串行保存、切集与重复文件定位回归
+ * Description : 付费合集跨账号、断点保护、同源选集与异步补报回归
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -27,6 +27,8 @@ vi.mock("@/api/video/getUserPostVideoProgress", () => ({ getUserPostVideoProgres
 vi.mock("@/api/video/getUserVideoProgress", () => ({ getUserVideoProgressAPI: (args: unknown) => progress(args) }))
 
 const save = vi.fn()
+const saveEpisode = vi.fn()
+vi.mock("@/api/video/upsertUseVideoProgress", () => ({ upsertUserVideoProgressAPI: (args: unknown) => saveEpisode(args) }))
 let user = reactive({ isLogin: false, getUserID: "u1" })
 vi.mock("@/api/video/upsertUserPostVideoProgress", () => ({ upsertUserPostVideoProgressAPI: (args: unknown) => save(args) }))
 vi.mock("@/stores/user", () => ({ useUserStore: () => user }))
@@ -64,6 +66,7 @@ const postHistory = (hash: string, time: number) => ({
 beforeEach(() => {
     user = reactive({ isLogin: false, getUserID: "u1" })
     save.mockReset().mockResolvedValue({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
+    saveEpisode.mockReset().mockResolvedValue({ data: { code: ResponseCode.UpsertUserVideoProgressSuccess } })
     free.mockReset().mockResolvedValue({ data: { code: ResponseCode.GetVideosIsFreeSuccess, data: [] } })
     history.mockReset().mockResolvedValue({ data: { code: ResponseCode.GetUserPostVideoProgressNoData } })
     progress.mockReset().mockResolvedValue({ data: { code: 0 } })
@@ -253,9 +256,9 @@ describe("登录后的进度保护与保存", () => {
         vi.useRealTimers()
     })
 
-    const setup = async () => {
+    const setup = async (tree = collection()) => {
         const postId = ref("p1")
-        const player = scope.run(() => usePayVideo(ref(collection()), postId, ref(false)))!
+        const player = scope.run(() => usePayVideo(ref(tree), postId, ref(false)))!
         await player.fetchData()
         const position = (time: number) => {
             player.manager.setDuration(600)
@@ -264,6 +267,99 @@ describe("登录后的进度保护与保存", () => {
         }
         return { ...player, position, postId }
     }
+
+    it("02 换号同步清空旧媒体和在途选集, 新账号无需等待旧账号的上报", async () => {
+        const player = await setup()
+        const writing = Promise.withResolvers<unknown>()
+        save.mockReturnValueOnce(writing.promise)
+        player.position(52)
+        await tick()
+        const old = Promise.withResolvers<unknown>()
+        progress.mockReturnValueOnce(old.promise)
+        const switching = player.changeEpisode(1, true)
+        history.mockResolvedValueOnce(postHistory("last", 36))
+        user.getUserID = "u2"
+        expect(player.state.videoID).toBe("")
+        await vi.advanceTimersByTimeAsync(0)
+        expect(player.state.videoID).toBe("last")
+        player.position(60)
+        await tick()
+        expect(save.mock.calls.map(([data]) => data.last_watch_time_at)).toEqual([52, 60])
+        old.resolve(episodeHistory("middle", 15))
+        writing.resolve({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
+        await switching
+        expect(player.state.videoID).toBe("last")
+    })
+
+    it("04 同文件从第 1 集跳到第 3 集保留实时 120 秒, 不读回 30 秒旧历史", async () => {
+        const tree = collection()
+        tree[0] = { ...tree[1].children![0]!, id: 50, video_order: 15 }
+        history.mockResolvedValueOnce(postHistory("first", 30))
+        progress.mockResolvedValueOnce(episodeHistory("first", 30))
+        const player = await setup(tree)
+        player.position(120)
+        await player.switchVideoProgress(tree[0]!)
+        expect(player.currentTreeId.value).toBe(50)
+        expect(player.state.playProgress.currentTime).toBe(120)
+        expect(progress).not.toHaveBeenCalled()
+        await tick()
+        expect(save.mock.calls.map(([data]) => data.last_watch_time_at)).toEqual([120])
+    })
+
+    it("05 合集历史属于其他集时单独保存临时播放, 保护两份历史", async () => {
+        history.mockRejectedValueOnce(new Error("断网")).mockResolvedValue(postHistory("middle", 90))
+        progress.mockResolvedValueOnce(episodeHistory("first", 45))
+        const player = await setup()
+        player.position(7)
+        await tick()
+        expect(saveEpisode).not.toHaveBeenCalled()
+        player.position(150)
+        await tick()
+        expect(saveEpisode).toHaveBeenCalledExactlyOnceWith({ file_id_hash: "first", last_watch_time_at: 150 })
+        expect(save).not.toHaveBeenCalled()
+    })
+
+    it("05 切集补报期间才找回历史, 仍保存旧集快照", async () => {
+        history.mockRejectedValueOnce(new Error("断网"))
+        const player = await setup()
+        const read = Promise.withResolvers<unknown>()
+        history.mockReturnValueOnce(read.promise)
+        player.position(7)
+        await player.changeEpisode(1, false)
+        read.resolve({ data: { code: ResponseCode.GetUserPostVideoProgressNoData } })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ last_watch_file_id_hash: "first", last_watch_time_at: 7 }))
+    })
+
+    it("07 上报未完成时仍可切集并快速切回最新快照", async () => {
+        const player = await setup()
+        const writing = Promise.withResolvers<unknown>()
+        save.mockReturnValueOnce(writing.promise)
+        player.position(33)
+        await tick()
+        player.position(36)
+        progress.mockResolvedValueOnce(episodeHistory("middle", 9))
+        await player.changeEpisode(1, false)
+        expect(player.state.videoID).toBe("middle")
+        await player.changeEpisode(-1, false)
+        expect(player.state.playProgress.currentTime).toBe(36)
+        expect(progress).toHaveBeenCalledOnce()
+        writing.resolve({ data: { code: ResponseCode.UpsertUserPostVideoProgressSuccess } })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(save.mock.calls.map(([data]) => data.last_watch_time_at)).toEqual([33, 36])
+    })
+
+    it("08 重复引用被拒绝的 HLS, 保留购买提示与暂停状态", async () => {
+        const tree = collection()
+        tree[0] = { ...tree[1].children![2]!, id: 50, video_order: 15 }
+        history.mockResolvedValueOnce(postHistory("middle", 0))
+        const player = await setup(tree)
+        player.manager.setShowError(true)
+        player.manager.setErrMsg("付费视频未购买")
+        await player.changeEpisode(1, true)
+        expect(player.currentTreeId.value).toBe(50)
+        expect(player.state).toMatchObject({ showError: true, errMsg: "付费视频未购买", playStatus: PlayStatus.PAUSED })
+    })
 
     it("01 单集读取失败后重试, 原断点 80 秒不被 9 秒覆盖, 播放追上后继续保存", async () => {
         const player = await setup()

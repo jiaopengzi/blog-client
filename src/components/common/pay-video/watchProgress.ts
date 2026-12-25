@@ -3,13 +3,14 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 按账号、文章与单集保护观看断点, 串行保存并在离开时补报
+ * Description : 隔离账号与单集断点, 串行补报且不阻塞切集
  */
 
 import { getCurrentScope, onScopeDispose, watch } from "vue"
 
 import { ResponseCode } from "@/api/response"
 import { getUserVideoProgressAPI } from "@/api/video/getUserVideoProgress"
+import { upsertUserVideoProgressAPI } from "@/api/video/upsertUseVideoProgress"
 import { upsertUserPostVideoProgressAPI } from "@/api/video/upsertUserPostVideoProgress"
 import { PlayStatus, type PlayerStateManager } from "@/components/player"
 import { useUserStore } from "@/stores/user"
@@ -28,13 +29,17 @@ export async function readEpisodeTime(hash: string): Promise<number | undefined>
         return data.last_watch_time_at
 }
 
+// 合集首读失败后, 若找回的断点属于其他集, 临时播放只更新当前文件.
+export type RecoverProgress = () => Promise<{ time: number; episodeOnly?: boolean } | undefined>
+
 interface Recording {
     postId: string
     hash: string
     saved?: number
     retry?: boolean
     // 恢复失败时允许临时播放. 重新读到旧断点后, 播放追上该位置前不写入较短的进度.
-    recover?: () => Promise<number | undefined>
+    recover?: RecoverProgress
+    episodeOnly?: boolean
     minimum: number
 }
 
@@ -44,6 +49,8 @@ export function useWatchProgress(manager: PlayerStateManager) {
     let active: Recording | undefined
     let session = 0
     let pending: Promise<void> | undefined
+    const snapshots = new Map<string, { time: number; hash: string }>()
+    const postSnapshots = new Map<string, { time: number; hash: string }>()
 
     function begin(postId: string, hash: string, recover?: Recording["recover"], saved?: number) {
         active = { postId, hash, recover, saved, minimum: 0 }
@@ -56,27 +63,39 @@ export function useWatchProgress(manager: PlayerStateManager) {
         if (!record?.postId || !user.isLogin || state.videoID !== record.hash || state.showError || state.isUserInput || isDragging) return
         if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || currentTime < 5 || currentTime >= duration) return
         const time = Math.floor(currentTime)
-        const account = session
+        const generation = session
+        const owner = account()
+        const stillOwned = () => generation === session && owner === account() && user.isLogin
+        const snapshot = { time, hash: record.hash }
+        // 仅将已确认可以写入的时间用于快速切回. 未读到真实历史前不能绕过保护.
+        if (!record.recover && time >= record.minimum) {
+            snapshots.set(record.hash, snapshot)
+            if (!record.episodeOnly) postSnapshots.set(record.postId, snapshot)
+        }
         const write = async () => {
-            if (account !== session || !user.isLogin) return
+            if (!stillOwned()) return
             if (record.saved !== undefined && Math.abs(time - record.saved) < (flush || record.retry ? 1 : 5)) return
             try {
                 if (record.recover) {
-                    if (record !== active) return
                     const previous = await record.recover()
-                    if (previous === undefined || record !== active || account !== session || !user.isLogin) return
-                    record.minimum = previous
+                    // 切集后仍处理已经冻结的旧集快照, 新集的写入排在它之后.
+                    if (!previous || !stillOwned()) return
+                    record.minimum = previous.time
+                    record.episodeOnly = previous.episodeOnly
                     record.recover = undefined
                 }
                 if (time < record.minimum) return
                 record.retry = true
-                const res = await upsertUserPostVideoProgressAPI({
-                    post_id: record.postId,
-                    last_watch_file_id_hash: record.hash,
-                    last_watch_time_at: time,
-                    progress_percent: Math.floor((currentTime / duration) * 100),
-                })
-                if (res.data.code === ResponseCode.UpsertUserPostVideoProgressSuccess) {
+                const res = record.episodeOnly
+                    ? await upsertUserVideoProgressAPI({ file_id_hash: record.hash, last_watch_time_at: time })
+                    : await upsertUserPostVideoProgressAPI({
+                          post_id: record.postId,
+                          last_watch_file_id_hash: record.hash,
+                          last_watch_time_at: time,
+                          progress_percent: Math.floor((currentTime / duration) * 100),
+                      })
+                const success = record.episodeOnly ? ResponseCode.UpsertUserVideoProgressSuccess : ResponseCode.UpsertUserPostVideoProgressSuccess
+                if (res.data.code === success) {
                     record.saved = time
                     record.retry = false
                     record.minimum = 0
@@ -88,6 +107,8 @@ export function useWatchProgress(manager: PlayerStateManager) {
         const task = pending ? pending.then(write) : write()
         pending = task
         return task.finally(() => {
+            if (snapshots.get(record.hash) === snapshot) snapshots.delete(record.hash)
+            if (postSnapshots.get(record.postId) === snapshot) postSnapshots.delete(record.postId)
             if (pending === task) pending = undefined
         })
     }
@@ -112,6 +133,9 @@ export function useWatchProgress(manager: PlayerStateManager) {
         () => {
             session++
             active = undefined
+            pending = undefined
+            snapshots.clear()
+            postSnapshots.clear()
             manager.stopTimer()
             if (user.isLogin && typeof window !== "undefined") manager.startTimer(() => save())
         },
@@ -129,5 +153,5 @@ export function useWatchProgress(manager: PlayerStateManager) {
             document.removeEventListener("visibilitychange", onVisibility)
         }
     }, true)
-    return { begin, finish, account, pendingWrite: () => pending }
+    return { begin, finish, account, pendingTime: (hash: string) => snapshots.get(hash)?.time, pendingPost: (id: string) => postSnapshots.get(id) }
 }

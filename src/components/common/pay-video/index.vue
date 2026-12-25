@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 付费视频, 目录与集数栏保留原始集号并共享权限与观看进度
+ * Description : 付费视频, 目录与集数栏共享进度并支持取消待切集请求
 -->
 
 <template>
@@ -18,12 +18,19 @@
                         :is-paid="localIsPaid"
                         @close="manager.setIsShowToc(false)"
                         @video-select="handleSelect"
+                        @reselect="cancelSelection"
                     />
                 </template>
             </VideoPlayer>
         </div>
         <div class="pay-video-episode" v-if="isShowEpisode">
-            <VideoEpisode :is-paid="localIsPaid" :episode-list="toc!" :current-video-order="currentVideoOrder" @video-select="handleSelect" />
+            <VideoEpisode
+                :is-paid="localIsPaid"
+                :episode-list="toc!"
+                :current-video-order="currentVideoOrder"
+                @video-select="handleSelect"
+                @reselect="cancelSelection"
+            />
         </div>
     </div>
 </template>
@@ -55,6 +62,7 @@ const {
     episodes,
     changeEpisode,
     switchVideoProgress,
+    cancelSelection,
     currentVideoOrder,
     currentTreeId,
     fetchData,

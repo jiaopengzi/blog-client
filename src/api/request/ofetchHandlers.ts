@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 请求处理逻辑 (阶段 1 重写: axios -> ofetch, SSR 环境守卫)
+ * Description : 请求处理逻辑, 刷新重放仅限原账号会话
  */
 
 /**
@@ -14,14 +14,7 @@
 
 import { navigateTo } from "#imports"
 
-import {
-    getIsRefreshing,
-    hasRetriedRequest,
-    markRetriedRequest,
-    notifyRefreshed,
-    setIsRefreshing,
-    subscribeTokenRefresh,
-} from "@/api/request/refreshTokenManager"
+import { hasRetriedRequest, markRetriedRequest, refreshForSession } from "@/api/request/refreshTokenManager"
 import { tabSyncManager } from "@/api/request/tabSyncManager"
 import { handleResErr, ResponseCode } from "@/api/response"
 import { useUserStore } from "@/stores/user"
@@ -50,65 +43,19 @@ export async function handleAccessTokenRefresh<T>(response: OfetchResponse<T>, c
     }
 
     const userStore = useUserStore()
+    const session = tabSyncManager.session
 
-    // 如果正在刷新, 挂起当前请求等待刷新结果
-    if (getIsRefreshing()) {
-        return new Promise((resolve, reject) => {
-            // 订阅刷新结果
-            subscribeTokenRefresh((token, success) => {
-                // 刷新完成后重试原始请求
-                if (success && token) {
-                    // 由于有请求拦截器, 所以不需要手动设置 token
-                    markRetriedRequest(config)
-                    resolve(request<T>(config))
-                } else {
-                    // 刷新失败
-                    reject(new Error("token refresh failed"))
-                }
-            })
-        })
-    }
-
-    // 提前设置刷新标志位, 消灭 getIsRefreshing 检查与 setIsRefreshing 之间的异步竞态窗口,
-    // 避免多个请求同时检测到 token 过期后并发触发刷新 API, 导致后端 JWI 不匹配误判为"其他设备登录".
-    setIsRefreshing(true)
-    try {
-        // 优先尝试从其他标签页同步 token, 避免不必要的后端刷新调用
-        const syncedToken = await tabSyncManager.requestTokenFromOtherTabs(200)
-        if (syncedToken) {
-            await tabSyncManager.setTokenSilently(syncedToken)
-            notifyRefreshed(syncedToken, true)
-            markRetriedRequest(config)
-            return request<T>(config)
-        }
-
-        // 其他标签页无可用 token, 调用后端刷新 API
-        const isRefresh = await userStore.accessTokenRefresh(false)
-        if (isRefresh) {
-            // 刷新成功, 通知等待的请求使用新的 token
-            notifyRefreshed(userStore.accessToken, true)
-
-            // 由于有请求拦截器, 所以不需要手动设置 token
-            markRetriedRequest(config)
-            return request<T>(config)
-        }
-
-        // 刷新失败, 通知所有等待的请求失败
-        notifyRefreshed(null, false)
-
-        if (userStore.isEditing) {
+    // store 先询问其他标签页, 无可用令牌才调用后端刷新 API. 同一会话只执行一次.
+    const refreshed = await refreshForSession(session, async () => {
+        const success = await userStore.accessTokenRefresh(false)
+        if (!success && userStore.isEditing && !userStore.accessToken) {
             MessageUtil.warning("登录已过期，请手动保存您的编辑内容后重新登录", 0)
         }
-
-        return Promise.reject(response)
-    } catch (err) {
-        // 刷新失败, 通知所有等待的请求失败
-        notifyRefreshed(null, false)
-        return Promise.reject(err)
-    } finally {
-        // 兜底, 重置刷新状态
-        setIsRefreshing(false)
-    }
+        return success
+    })
+    if (!refreshed || session !== tabSyncManager.session || !userStore.accessToken) return Promise.reject(response)
+    markRetriedRequest(config)
+    return request<T>(config)
 }
 
 /**

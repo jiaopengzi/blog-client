@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 获取用户单一视频观看进度
+ * Description : 限时读取单集断点
  */
 
 import { request, routerGroup } from "@/api/request"
@@ -25,6 +25,7 @@ export function getUserVideoProgressAPI(requestData: GetUserVideoProgressRequest
     return request({
         url: `${routerGroup}/video/get-user-video-progress`,
         method: "post",
+        timeout: 5000,
         data: requestData,
     })
 }

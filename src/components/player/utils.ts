@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 播放器默认状态与按请求管理的字幕资源
+ * Description : 播放器默认状态与按文章权限加载的字幕资源
  */
 
 import { ResponseCode } from "@/api/response"
@@ -79,11 +79,13 @@ export const createDefaultPlayerState = (): PlayerState => ({
  *
  * @param {string} videoHashId - 视频的哈希 ID
  * @param playerState - 持有本次新建的 Blob URL, 供切换或卸载时释放.
+ * @param postId - 前台播放的文章 ID, 管理员预览没有文章上下文.
  * @returns 请求失败或无字幕时返回空对象, 成功时默认关闭字幕.
  */
 export const createSubtitlesByVideoHashId = async (
     videoHashId: string | null | undefined | "",
     playerState: Pick<PlayerState, "localVideoSubtitlesURLs">,
+    postId?: string,
 ): Promise<Subtitles> => {
     // 如果没有指定哈希 ID, 则返回空字幕对象
     if (!videoHashId) return {}
@@ -91,7 +93,7 @@ export const createSubtitlesByVideoHashId = async (
     let subtitlesRes: SubtitlesRes = {}
 
     try {
-        const response = await getSubtitlesAPI(videoHashId)
+        const response = await getSubtitlesAPI(videoHashId, postId)
 
         // 如果请求失败, 则返回空字幕对象
         if (response.data.code !== ResponseCode.GetVideoSubtitlesSuccess) return {}

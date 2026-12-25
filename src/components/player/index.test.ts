@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 播放器面板、切集意图、拖动与连播冲突、媒体事件、登录恢复和字幕回归
+ * Description : 播放器面板、切集、登录恢复与字幕文章上下文回归
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -18,13 +18,13 @@ import { PlayerStateManager } from "./state"
 import { MediaTypes, type PlayerState, PlayStatus } from "./types"
 
 // 只替代登录态与网络边界, 使用实际控制栏, 字幕组件及父子共享的响应式状态.
-const user = reactive({ accessToken: "" })
+const user = reactive({ accessToken: "", isLogin: false, getUserID: "viewer" })
 const loadHls = vi.fn()
 const destroyHls = vi.fn()
 const getSubtitles = vi.fn()
 vi.mock("@/stores/user", () => ({ useUserStore: () => user }))
 vi.mock("./hooks/hls", () => ({ useHls: () => ({ hls: { value: null }, loadHls, destroyHls }) }))
-vi.mock("@/api/video/getSubtitles", () => ({ getSubtitlesAPI: (id: string) => getSubtitles(id) }))
+vi.mock("@/api/video/getSubtitles", () => ({ getSubtitlesAPI: (id: string, postId?: string) => getSubtitles(id, postId) }))
 
 const mountPlayer = (settings: Partial<PlayerState> = {}, attachTo?: HTMLElement) => {
     const manager = new PlayerStateManager()
@@ -51,8 +51,18 @@ const subtitleResponse = {
     },
 }
 const revokeObjectURL = vi.fn()
+it.each([true, false])("03 按文章加载字幕, 管理员预览=%s", async (isAdmin) => {
+    const { wrapper } = mountPlayer({ postId: "post-21", videoID: "m-1", isAdmin })
+    try {
+        await flushPromises()
+        expect(getSubtitles).toHaveBeenLastCalledWith("m-1", isAdmin ? undefined : "post-21")
+    } finally {
+        wrapper.unmount()
+    }
+})
 beforeEach(() => {
     user.accessToken = ""
+    user.isLogin = false
     getSubtitles.mockReset().mockResolvedValue({ data: { code: ResponseCode.GetVideoSubtitlesSuccess, data: {} } })
     let id = 0
     vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: () => "blob:" + ++id, revokeObjectURL }))
@@ -310,7 +320,7 @@ describe("VideoPlayer", () => {
         wrapper.unmount()
     })
 
-    it("HLS 忽略残留直链, 登录恢复时清除鉴权提示并重载, 令牌轮换和退出不重载", async () => {
+    it("02 HLS 忽略残留直链, 登录恢复和退出时重新鉴权, 同账号令牌轮换不重载", async () => {
         const { wrapper, state } = mountPlayer({ videoID: "m-1", mediaType: MediaTypes.HLS, showError: true, errMsg: "请登录后观看视频。" })
         await nextTick()
         expect(wrapper.get("video").attributes("src")).toBeUndefined()
@@ -318,14 +328,19 @@ describe("VideoPlayer", () => {
         await wrapper.get("video").trigger("error")
         expect(wrapper.get('[role="alert"]').text()).toBe("请登录后观看视频。")
         user.accessToken = "first"
+        user.isLogin = true
         await nextTick()
         expect(loadHls).toHaveBeenCalledTimes(2)
         expect(wrapper.find('[role="alert"]').exists()).toBe(false)
         user.accessToken = "rotated"
         await nextTick()
-        user.accessToken = ""
-        await nextTick()
         expect(loadHls).toHaveBeenCalledTimes(2)
+        const oldVideo = wrapper.get("video").element
+        user.accessToken = ""
+        user.isLogin = false
+        await nextTick()
+        expect(loadHls).toHaveBeenCalledTimes(3)
+        expect(wrapper.get("video").element).not.toBe(oldVideo)
         destroyHls.mockClear()
         state.mediaType = MediaTypes.MP4
         await nextTick()
@@ -333,7 +348,7 @@ describe("VideoPlayer", () => {
         expect(wrapper.get("video").attributes("src")).toBe("/a.mp4")
         user.accessToken = "new"
         await nextTick()
-        expect(loadHls).toHaveBeenCalledTimes(2)
+        expect(loadHls).toHaveBeenCalledTimes(3)
         wrapper.unmount()
     })
 
@@ -464,7 +479,10 @@ describe("VideoPlayer", () => {
         await nextTick()
         manager.setSubtitlesByVideoHashIdAuto()
         await flushPromises()
-        expect(getSubtitles.mock.calls).toEqual([["m-1"], ["m-1"]])
+        expect(getSubtitles.mock.calls).toEqual([
+            ["m-1", undefined],
+            ["m-1", undefined],
+        ])
         expect(state.subtitles.availableSubtitles?.["zh-CN"]?.src).toBe("blob:1")
         expect(state.subtitles.selectedSubtitlesLanguage).toBe("disabled")
         expect(wrapper.find('[aria-label="字幕设置"]').exists()).toBe(true)
@@ -475,7 +493,7 @@ describe("VideoPlayer", () => {
         expect(state.subtitles.availableSubtitles?.["zh-CN"]?.src).toBe("blob:1")
         manager.setVideoID("m-2")
         await flushPromises()
-        expect(getSubtitles).toHaveBeenLastCalledWith("m-2")
+        expect(getSubtitles).toHaveBeenLastCalledWith("m-2", undefined)
         expect(revokeObjectURL).toHaveBeenNthCalledWith(2, "blob:1")
         expect(state.localVideoSubtitlesURLs).toEqual(["blob:3"])
         wrapper.unmount()

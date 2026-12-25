@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频组件状态管理, 支持缓冲暂停与异步字幕切换
+ * Description : 视频组件状态管理, 支持缓冲暂停与按文章获取字幕
  */
 
 import { reactive } from "vue"
@@ -384,8 +384,9 @@ export class PlayerStateManager {
         const request = Symbol("subtitle-request")
         subtitleRequests.set(state, request)
         const urls: string[] = []
-        createSubtitlesByVideoHashId(id, { localVideoSubtitlesURLs: urls }).then((subtitles) => {
-            if (subtitleRequests.get(state) !== request || state.videoID !== id) {
+        const postId = state.isAdmin ? undefined : state.postId || undefined
+        createSubtitlesByVideoHashId(id, { localVideoSubtitlesURLs: urls }, postId).then((subtitles) => {
+            if (subtitleRequests.get(state) !== request || state.videoID !== id || postId !== (state.isAdmin ? undefined : state.postId || undefined)) {
                 urls.forEach((url) => URL.revokeObjectURL(url))
                 return
             }

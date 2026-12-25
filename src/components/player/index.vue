@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频播放器, 协调媒体事件、独立字幕、面板、拖动与合集连播意图
+ * Description : 视频播放器, 协调媒体、字幕、账号切换与合集连播
 -->
 
 <template>
@@ -371,7 +371,22 @@ watch(
 
 // 切集可能只更新 videoID 而保留上一集的 src. HLS 只允许从自定义 loader 加载.
 const directSrc = computed(() => (state.mediaType === MediaTypes.HLS ? undefined : state.src || undefined))
-const sourceKey = computed(() => JSON.stringify([state.postId, state.videoID, state.mediaType, directSrc.value]))
+// 内嵌播放器没有合集父组件. 换号或登出也要释放原有媒体和字幕, 令牌续期不换源.
+const userStore = useUserStore()
+const viewer = computed(() => (userStore.isLogin ? userStore.getUserID : null))
+const sourceKey = computed(() =>
+    JSON.stringify([state.postId, state.videoID, state.mediaType, directSrc.value, state.videoID ? viewer.value : null, state.isAdmin]),
+)
+watch(
+    viewer,
+    () => {
+        if (!state.videoID) return
+        manager.pause()
+        manager.setShowError(false)
+        manager.setErrMsg("")
+    },
+    { flush: "sync" },
+)
 watch(
     videoRef,
     (video, oldVideo) => {
@@ -395,19 +410,6 @@ watch(
         if (manager.isPlaying) void syncPlayback()
     },
     { flush: "post" },
-)
-
-// Nuxt 公开文章页 SSR 水合不阻塞渲染, 播放器可能先于 initStores 登录恢复挂载.
-// 保留登录恢复时重载 HLS 的逻辑, token 轮换与退出登录不触发重载.
-const userStore = useUserStore()
-watch(
-    () => userStore.accessToken,
-    (token, prevToken) => {
-        if (!token || prevToken || !state.videoID) return
-        manager.setShowError(false)
-        manager.setErrMsg("")
-        if (state.mediaType === MediaTypes.HLS) loadHls()
-    },
 )
 
 onBeforeUnmount(() => {

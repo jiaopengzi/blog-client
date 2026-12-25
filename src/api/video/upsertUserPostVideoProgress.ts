@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 保存用户视频合集观看进度, 页面离开时允许完成已发出的上报
+ * Description : 限时保存合集观看进度, 页面离开时允许完成已发出的上报
  */
 
 import { request, routerGroup } from "@/api/request"
@@ -22,6 +22,7 @@ export function upsertUserPostVideoProgressAPI(requestData: UpsertUserPostVideoP
         url: `${routerGroup}/video/upsert-user-post-video-progress`,
         method: "post",
         keepalive: true,
+        timeout: 5000,
         data: requestData,
     })
 }
