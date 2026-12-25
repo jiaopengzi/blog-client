@@ -3,8 +3,15 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频组件类型定义
+ * Description : 视频组件状态与合集导航类型
  */
+
+// index 为当前视频在有序合集中的下标, 初始化未定位时为 -1.
+export interface EpisodeNavigation {
+    index: number
+    total: number
+    pending: boolean
+}
 
 // 媒体类型
 export enum MediaTypes {

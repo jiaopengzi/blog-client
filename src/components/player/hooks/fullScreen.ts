@@ -3,130 +3,73 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 全屏
+ * Description : 控制容器全屏、iPhone 原生全屏和网页全屏回退
  */
 
+import { useEventListener, useScrollLock } from "@vueuse/core"
 import screenfull from "screenfull"
-import { type Reactive, type Ref, watch } from "vue"
+import { onBeforeUnmount, onMounted, type Ref, watch } from "vue"
 
-import { PlayerStateManager } from "../state"
-import type { PlayerState } from "../types"
+import type { PlayerStateManager } from "../state"
 
 /**
- * @description: 在浏览器原生全屏开启时退出全屏.
- * @return void.
+ * 全屏仅操作当前实例. 原生全屏不可用时保留网页全屏和独立字幕.
+ * @param root - 包含字幕与控件的容器.
+ * @param video - iPhone 原生全屏使用的视频节点.
+ * @param manager - 播放状态管理器.
+ * @returns 无返回值. 系统拒绝全屏请求时恢复实际状态.
  */
-const handleExitFullscreen = async (): Promise<void> => {
-    if (screenfull.isEnabled && screenfull.isFullscreen) {
-        await screenfull.exit()
-    }
-}
+export function useFullscreen(root: Ref<HTMLElement | null>, video: Ref<HTMLVideoElement | null>, manager: PlayerStateManager) {
+    const state = manager.getState()
+    const locked = useScrollLock(() => root.value?.ownerDocument.body)
+    watch(
+        () => state.isWebFullScreen,
+        (enabled) => {
+            locked.value = enabled
+        },
+    )
 
-export function useFullscreen(
-    videoContainerRef: Ref<HTMLElement | null>,
-    videoRef: Ref<HTMLVideoElement | null>,
-    localManager: PlayerStateManager,
-    localPlayerState: Reactive<PlayerState>,
-) {
-    // 进入网页全屏, 调整 video 元素的宽高
-    const adjustSizeWebFullscreen = () => {
-        if (videoContainerRef.value && videoRef.value) {
-            videoRef.value.style.width = "100vw"
-            videoRef.value.style.height = "100vh"
-            videoContainerRef.value.style.width = "100vw"
-            videoContainerRef.value.style.height = "100vh"
-        }
-    }
+    const syncFullscreen = () => manager.setIsFullScreen(!!root.value && screenfull.element === root.value)
+    onMounted(() => {
+        if (screenfull.isEnabled) screenfull.on("change", syncFullscreen)
+    })
+    onBeforeUnmount(() => {
+        if (screenfull.isEnabled) screenfull.off("change", syncFullscreen)
+    })
 
-    // 进入全屏, 调整 video 元素的宽高
-    const adjustSizeFullscreen = () => {
-        if (videoRef.value) {
-            videoRef.value.style.width = "100%"
-            videoRef.value.style.height = "100%"
-        }
+    // 仅在移动端播放时跟随横竖屏, 避免窗口缩放误触发或抢占其他播放器的全屏.
+    const landscape = typeof window !== "undefined" && window.matchMedia?.("(orientation: landscape)")
+    if (landscape) {
+        useEventListener(landscape, "change", () => {
+            if (!state.isMobile || !screenfull.isEnabled || state.isWebFullScreen) return
+            if (landscape.matches && manager.isPlaying && !screenfull.isFullscreen) manager.setIsFullScreen(true)
+            if (!landscape.matches && screenfull.element === root.value) manager.setIsFullScreen(false)
+        })
     }
 
-    // 通用退出全屏, 调整 video 元素的宽高
-    const adjustSizeExitFullscreen = () => {
-        if (videoContainerRef.value && videoRef.value) {
-            videoRef.value.style.width = ""
-            videoRef.value.style.height = ""
-            videoContainerRef.value.style.width = ""
-            videoContainerRef.value.style.height = ""
-        }
-    }
-
-    const handleFullscreenChange = () => {
-        if (screenfull.isEnabled) {
-            localManager.setIsFullScreen(screenfull.isFullscreen)
-
-            if (screenfull.isFullscreen) {
-                adjustSizeFullscreen()
-            } else {
-                adjustSizeExitFullscreen()
-            }
-        }
-    }
-
-    const handleOrientationChange = (e: MediaQueryListEvent) => {
-        if (e.matches) {
-            // 横屏
-            if (videoContainerRef.value && videoRef.value) {
+    watch(
+        () => state.isFullScreen,
+        async (enabled) => {
+            const container = root.value
+            if (!container) return
+            try {
+                if (!enabled) {
+                    if (screenfull.isEnabled && screenfull.element === container) await screenfull.exit()
+                    return
+                }
                 if (screenfull.isEnabled) {
-                    screenfull.request(videoContainerRef.value)
+                    if (screenfull.element !== container) await screenfull.request(container)
+                    return
                 }
-            }
-        } else {
-            // 竖屏
-            handleExitFullscreen()
-        }
-    }
 
-    watch(
-        () => localPlayerState.isWebFullScreen,
-        (isWebFullScreen) => {
-            if (isWebFullScreen) {
-                adjustSizeWebFullscreen()
-            } else {
-                adjustSizeExitFullscreen()
+                // iPhone 原生播放器独占画面, 由系统提供退出按钮, 网页内不保留全屏标志.
+                const element = video.value as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+                manager.setIsFullScreen(false)
+                if (state.isIphone && element?.webkitEnterFullscreen) element.webkitEnterFullscreen()
+                else manager.setIsWebFullScreen(true)
+            } catch {
+                syncFullscreen()
             }
         },
     )
-
-    watch(
-        () => localPlayerState.isFullScreen,
-        (isFullScreen) => {
-            // 获取屏幕方向对象, 断言为 ScreenOrientation 类型
-            const orientation = screen.orientation as ScreenOrientation
-
-            if (isFullScreen) {
-                if (videoContainerRef.value && videoRef.value) {
-                    if (screenfull.isEnabled) {
-                        adjustSizeFullscreen()
-                        screenfull.request(videoContainerRef.value)
-                    }
-
-                    if (localPlayerState.isIphone) {
-                        // Safari for iOS
-                        const videoElement = videoRef.value as HTMLVideoElement & {
-                            webkitEnterFullscreen?: () => void
-                        }
-                        if (videoElement.webkitEnterFullscreen) {
-                            videoElement.webkitEnterFullscreen()
-                            localManager.setIsFullScreen(false) // 只要进入全屏就设置为 false, 退出后也是 false
-                        }
-                    }
-                }
-            } else {
-                handleExitFullscreen()
-
-                if (orientation && typeof orientation.unlock === "function") orientation.unlock()
-            }
-        },
-    )
-
-    return {
-        handleFullscreenChange,
-        handleOrientationChange,
-    }
 }

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 字幕信息
+ * Description : 导入 WebVTT 和 SRT 字幕, 沿用 WebVTT 保存接口
 -->
 
 <template>
@@ -33,7 +33,13 @@
         <el-form-item>
             <el-button class="action-btn" type="primary" plain @click="insertDemo">插入示例</el-button>
             <el-button class="action-btn" type="primary" plain @click="triggerSelectFile">选择文件</el-button>
-            <input ref="subtitlesFileInputRef" class="subtitles-file-input" type="file" accept=".vtt,.webvtt,text/vtt" @change="handleSelectFile" />
+            <input
+                ref="subtitlesFileInputRef"
+                class="subtitles-file-input"
+                type="file"
+                accept=".vtt,.webvtt,.srt,text/vtt,application/x-subrip"
+                @change="handleSelectFile"
+            />
         </el-form-item>
 
         <el-form-item label="字幕内容" prop="subtitles">
@@ -60,6 +66,7 @@ import { upsertSubtitlesAPI, type UpsertSubtitlesRequest } from "@/api/video/ups
 import { Language } from "@/components/player"
 import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
+import { toWebVtt } from "@/utils/subtitleFormat"
 import { isWebvtt } from "@/utils/vttParse"
 
 import type { SubtitlesForm } from "./types"
@@ -113,7 +120,7 @@ WEBVTT
 这是另一个字幕示例。
 `)
 
-const subtitlesPlaceholder = ref(`支持的字幕格式：.webvtt
+const subtitlesPlaceholder = ref(`支持 WebVTT（.vtt、.webvtt）和 SRT（.srt），SRT 保存时转为 WebVTT。
 示例如下：
 ${subtitlesDemo.value}
 
@@ -134,7 +141,7 @@ const triggerSelectFile = () => {
 }
 
 /**
- * @description: 处理本地字幕文件选择, 仅接受 WebVTT 格式, 读取后写入字幕内容
+ * @description: 读取并校验本地字幕, 将 SRT 规范化为服务端已有的 WebVTT 格式
  * @param event input change 事件
  * @return void
  */
@@ -146,25 +153,21 @@ const handleSelectFile = (event: Event) => {
 
     if (!file) return
 
-    // 校验扩展名, 仅允许 .vtt 或 .webvtt
-    const isVttExtension = /\.(vtt|webvtt)$/i.test(file.name)
-    if (!isVttExtension) {
-        MessageUtil.warning("仅支持 WebVTT 格式 (.vtt / .webvtt) 的字幕文件")
+    if (!/\.(vtt|webvtt|srt)$/i.test(file.name)) {
+        MessageUtil.warning("请选择 WebVTT（.vtt、.webvtt）或 SRT（.srt）字幕文件")
         return
     }
 
+    const currentHash = hashId
     const reader = new FileReader()
     reader.addEventListener("load", () => {
-        const content = typeof reader.result === "string" ? reader.result : ""
-
-        // 校验文件内容是否为合法 WebVTT
-        const [isValid, errMsg] = isWebvtt(content)
-        if (!isValid) {
-            MessageUtil.error(errMsg || "字幕文件内容不是合法的 WebVTT 格式")
+        if (hashId !== currentHash) return
+        try {
+            subtitlesForm.subtitles = validatedWebVtt(String(reader.result ?? ""))
+        } catch (error) {
+            MessageUtil.error((error as Error).message)
             return
         }
-
-        subtitlesForm.subtitles = content
         MessageUtil.success("字幕文件已导入", 3000)
 
         // 导入成功后立即触发字幕字段校验, 清除此前失败校验残留的红色边框, 避免用户误会
@@ -176,16 +179,21 @@ const handleSelectFile = (event: Event) => {
     reader.readAsText(file)
 }
 
-// webvtt 格式校验器
+// 文件导入和直接粘贴使用同一转换规则, 校验时不改动正在编辑的文本.
+function validatedWebVtt(content: string): string {
+    const vtt = toWebVtt(content).replace(/^\uFEFF/, "")
+    const [valid, message] = isWebvtt(vtt)
+    if (!valid) throw new Error(message)
+    return vtt
+}
+
 function isWebvttValidator(rule: unknown, value: string, callback: (error?: string | Error | undefined) => void): void {
-    // 判断是否是 webvtt 格式
-    const checkResult = isWebvtt(subtitlesForm.subtitles)
-    if (checkResult[0]) {
-        callback()
-        return
-    } else {
-        callback(new Error(checkResult[1]))
+    try {
+        validatedWebVtt(value)
+    } catch (error) {
+        return callback(error as Error)
     }
+    callback()
 }
 
 /**
@@ -195,7 +203,7 @@ function isWebvttValidator(rule: unknown, value: string, callback: (error?: stri
 const rulesSubtitlesForm = reactive<FormRules<SubtitlesForm>>({
     language: [{ required: true, message: "请选择语言", trigger: "change" }],
     subtitles: [
-        { required: true, message: "请输入webvtt字幕内容", trigger: "blur" },
+        { required: true, message: "请输入 WebVTT 或 SRT 字幕内容", trigger: "blur" },
         { validator: isWebvttValidator, trigger: "blur" },
     ],
 })
@@ -204,8 +212,8 @@ const rulesSubtitlesForm = reactive<FormRules<SubtitlesForm>>({
 const saveSubtitles = async (formEl: FormInstance | undefined) => {
     if (!formEl) return
 
-    // 如果校验不通过直接返回
-    if (!(await formEl.validate())) return
+    // 表单校验失败由字段展示原因, 避免无效粘贴内容产生未处理的 Promise 拒绝.
+    if (!(await formEl.validate().catch(() => false))) return
 
     loading.value = true
 
@@ -214,7 +222,7 @@ const saveSubtitles = async (formEl: FormInstance | undefined) => {
         file_id: fileId,
         language: subtitlesForm.language,
         label: Language[subtitlesForm.language as keyof typeof Language],
-        subtitles: subtitlesForm.subtitles || "WebVTT ",
+        subtitles: validatedWebVtt(subtitlesForm.subtitles),
     }
 
     const res = await upsertSubtitlesAPI(params)

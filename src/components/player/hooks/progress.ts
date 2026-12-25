@@ -3,13 +3,13 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 播放进度恢复
+ * Description : 保留切集恢复进度, 元数据就绪后同步直链与 HLS 进度
  */
 
 import { ref, type Reactive, type Ref } from "vue"
 
 import { PlayerStateManager } from "../state"
-import type { PlayerState } from "../types"
+import { MediaTypes, type PlayerState } from "../types"
 
 /**
  * 管理播放器的待恢复进度
@@ -45,14 +45,16 @@ export function useProgress(videoRef: Ref<HTMLVideoElement | null>, localManager
             return false
         }
 
-        if (videoRef.value.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+        // 直链使用 metadata 预加载, 暂停时不一定有足够的未来帧. HLS 等待分片可用.
+        const canSeek = localPlayerState.mediaType === MediaTypes.HLS ? HTMLMediaElement.HAVE_FUTURE_DATA : HTMLMediaElement.HAVE_METADATA
+        if (videoRef.value.readyState < canSeek) {
             return false
         }
 
         const duration = Number.isFinite(videoRef.value.duration) ? videoRef.value.duration : 0
         const seekTime = duration > 0 ? Math.min(pendingSeekTime.value, duration) : pendingSeekTime.value
 
-        videoRef.value.currentTime = seekTime
+        if (videoRef.value.currentTime !== seekTime) videoRef.value.currentTime = seekTime
         localManager.setCurrentTime(seekTime)
         pendingSeekTime.value = null
         localManager.setUserInput(false)
@@ -64,10 +66,11 @@ export function useProgress(videoRef: Ref<HTMLVideoElement | null>, localManager
      */
     const updateStateByVideo = () => {
         if (videoRef.value) {
-            localManager.setDuration(videoRef.value.duration)
-            localManager.setPlaybackRate(videoRef.value.playbackRate)
+            localManager.setDuration(Number.isFinite(videoRef.value.duration) ? videoRef.value.duration : 0)
+            videoRef.value.playbackRate = localPlayerState.playbackRate
             videoRef.value.loop = localPlayerState.isLoop
             videoRef.value.volume = localPlayerState.volume.volume / 100
+            videoRef.value.muted = localPlayerState.volume.muted
             localManager.setIsDragging(false)
 
             queueSeekTime(localPlayerState.playProgress.currentTime)

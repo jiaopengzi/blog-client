@@ -3,496 +3,391 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频播放器
+ * Description : 视频播放器, 协调媒体事件、独立字幕、面板自动收起、居中提示与合集连播
 -->
 
 <template>
     <div
         ref="videoContainerRef"
         class="video-container"
-        :class="{ 'web-full-screen': localPlayerState.isWebFullScreen }"
+        :class="{ 'web-full-screen': state.isWebFullScreen, 'native-full-screen': state.isFullScreen }"
         :style="videoContainerWH"
-        @fullscreenchange="handleFullscreenChange"
-        @mousemove="handleMousemove"
-        @mouseenter="handleMouseenter"
-        @mouseleave="handleMouseleave"
+        tabindex="0"
+        role="region"
+        aria-label="视频播放器"
+        @pointermove="onPointer"
+        @pointerdown="onPointer"
+        @pointerleave="onLeave"
+        @focusin="onFocus"
+        @focusout="onFocusOut"
     >
-        <VideoWatermark :text-watermark="localPlayerState.textWatermark" :logo-watermark="localPlayerState.logoWatermark">
-            <!-- video 元素不使用默认的 controls -->
+        <VideoWatermark :text-watermark="state.textWatermark" :logo-watermark="state.logoWatermark">
             <video
                 class="my-video"
-                :class="{ 'my-video-web-full-screen': localPlayerState.isWebFullScreen }"
                 ref="videoRef"
-                :key="`${localPlayerState.postId}-${localPlayerState.videoID}`"
-                :src="localPlayerState.src"
-                :poster="localPlayerState.poster"
-                @timeupdate="handleTimeupdate"
-                @loadedmetadata="handleLoadedmetadata"
-                @progress="handleProgress"
-                @ended="handleEnded"
-                @waiting="handleWaiting"
-                @canplay="handleCanplay"
+                :key="sourceKey"
+                :src="directSrc"
+                :poster="state.poster || undefined"
+                preload="metadata"
                 playsinline
                 webkit-playsinline
                 x5-video-player-type="h5"
                 x5-video-player-fullscreen="true"
             >
-                <track
-                    v-if="isShowSubtitles"
-                    default
-                    :src="subtitlesSrc"
-                    kind="subtitles"
-                    :srclang="srclang"
-                    :label="subtitlesLabel"
-                    @load="handleSubtitlesLoad"
-                />
-
                 您的浏览器不支持 video 标签。请使用最新版本的 Chrome 浏览器观看视频。
             </video>
-
-            <div v-if="!localPlayerState.isPictureInPicture && activeSubtitleCues.length > 0" class="custom-subtitles" aria-hidden="true">
-                <span
-                    v-for="cue in activeSubtitleCues"
-                    :key="`${cue.startTime}-${cue.endTime}-${cue.text}`"
-                    v-stable-html="getSubtitleCueHtml(cue)"
-                    class="custom-subtitle-cue"
-                    :style="getSubtitleCueStyle(cue)"
-                ></span>
-            </div>
-
-            <!-- 视频控制器 -->
-            <div
-                ref="controlsContainerRef"
-                class="controls-container"
-                :class="{ hidden: controlsHidden }"
-                @mouseenter="handleMouseenter"
-                @mouseleave="handleMouseleave"
+            <button
+                type="button"
+                class="player-surface"
+                :class="{ idle: controlsHidden }"
+                tabindex="-1"
+                :aria-label="showPlay ? '播放视频' : '暂停视频'"
+                @pointerdown="revealOnly = $event.pointerType === 'touch' && controlsHidden"
+                @click="handleSurface"
+                @dblclick="handleDblclick"
             >
+                <span v-if="state.playStatus === PlayStatus.BUFFERING" class="spinner" role="status" aria-label="正在缓冲"></span>
+                <span
+                    v-else-if="showPlay && !panel && !state.isShowToc && subtitleLines.length < 2 && !state.showError && !mediaError"
+                    class="play-button-page"
+                >
+                    <svg
+                        v-if="state.playStatus === PlayStatus.ENDED"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" />
+                    </svg>
+                    <JIcon v-else :name="IconKeys.Play" />
+                </span>
+            </button>
+
+            <VideoSubtitles
+                :class="{ 'beside-toc': state.isShowToc }"
+                :lines="subtitleLines"
+                :failed="subtitleFailed"
+                :controls-visible="!controlsHidden"
+                :scale="subtitleScale"
+                :position="subtitlePosition"
+            />
+
+            <div ref="controlsContainerRef" class="controls-container" :class="{ hidden: controlsHidden }">
                 <Controls
-                    class="controls"
-                    :el-popover-append-to-element="videoContainerRef"
-                    :player-state="localPlayerState"
-                    @update-status="updatePlayerByControls"
+                    v-model:panel="panel"
+                    v-model:scale="subtitleScale"
+                    v-model:position="subtitlePosition"
+                    v-model:volume-dragging="volumeDragging"
+                    v-model:auto-next="autoNext"
+                    :navigation="navigation"
+                    @change-episode="changeEpisode"
+                    :manager="manager"
+                    :can-pip="canPip"
                 />
             </div>
-
-            <!-- 用户自定义的目录插槽 -->
+            <div v-if="state.showError || mediaError" class="show-error">
+                <div class="show-error-text" role="alert">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 11v5m0-9v.25" />
+                    </svg>
+                    <span>{{ state.showError ? state.errMsg : mediaError }}</span>
+                </div>
+            </div>
             <slot name="toc"></slot>
         </VideoWatermark>
-
-        <!-- 播放按钮遮罩 -->
-        <div v-if="showPlayButton" class="play-button-page" @click="togglePlayPause" @dblclick="handleDblclick">
-            <j-icon v-show="!showLoader" :name="IconKeys.Play" custom-class="iconfont" />
-            <div v-show="showLoader" class="loader"></div>
-        </div>
-
-        <!-- 从播放状态到暂停的透明遮罩 -->
-        <div v-if="!showPlayButton" class="play-to-paused-page" :class="{ hidden: controlsHidden }" @click="togglePlayPause" @dblclick="handleDblclick"></div>
-
-        <!-- 错误信息遮罩 -->
-        <div v-if="localPlayerState.showError" class="show-error">
-            <span class="show-error-text">{{ localPlayerState.errMsg }}</span>
-        </div>
     </div>
 </template>
 
 <script setup lang="ts">
-import { useResizeObserver } from "@vueuse/core"
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from "vue"
+import { onClickOutside, useEventListener } from "@vueuse/core"
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue"
 
-import { IconKeys } from "@/components/common/icons"
-import JIcon from "@/components/common/icons"
-import Controls from "@/components/player/components/controls"
-import VideoWatermark from "@/components/player/components/watermark"
+import JIcon, { IconKeys } from "@/components/common/icons"
 import { useUserStore } from "@/stores/user"
 
+import Controls from "./components/controls"
+import VideoSubtitles from "./components/subtitles"
+import VideoWatermark from "./components/watermark"
 import { useFullscreen } from "./hooks/fullScreen"
 import { useHls } from "./hooks/hls"
 import { useMouse } from "./hooks/mouse"
 import { useProgress } from "./hooks/progress"
-import { applyDefaultSubtitleCueSettings, getSubtitleCueStyle, useSubtitles } from "./hooks/subtitles"
+import { useSubtitles } from "./hooks/subtitles"
 import { PlayerStateManager } from "./state"
-import { MediaTypes, type PlayerState, PlayStatus } from "./types"
+import { type EpisodeNavigation, MediaTypes, type PlayerState, PlayStatus } from "./types"
 import { getVideoQualityLabel } from "./utils"
 
 defineOptions({ name: "VideoPlayer" })
 
-const { playerState } = defineProps<{
-    playerState: PlayerState
-}>()
+const { playerState, episodes } = defineProps<{ playerState: PlayerState; episodes?: EpisodeNavigation }>()
+const emit = defineEmits<{ "change-episode": [direction: -1 | 1, play: boolean] }>()
+const manager = new PlayerStateManager(playerState)
+const state = manager.getState()
+const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent
+manager.setIsMobile(/mobile|Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent))
+manager.setIsIphone(/iPhone/i.test(userAgent))
 
-const localManager = new PlayerStateManager(playerState)
-const localPlayerState = reactive(localManager.getState())
-
-const updatePlayerByControls = (playerProps: PlayerState) => {
-    localManager.updateState(playerProps)
+const videoContainerRef = useTemplateRef("videoContainerRef")
+const videoRef = useTemplateRef("videoRef")
+const { lines: subtitleLines, failed: subtitleFailed } = useSubtitles(videoRef, state)
+const controlsContainerRef = useTemplateRef("controlsContainerRef")
+const panel = ref<"playback" | "subtitles" | null>(null)
+const subtitleScale = ref(1)
+const subtitlePosition = ref<"bottom" | "top">("bottom")
+const volumeDragging = ref(false)
+const mediaError = ref("")
+const showPlay = computed(() => !manager.isPlaying && !manager.isBuffering)
+// 合集顺序和权限由上层维护. 连播只对本次观看生效, 换文章时恢复默认.
+const autoNext = ref(false)
+const navigation = computed(() => {
+    if (!episodes || episodes.total < 2) return undefined
+    const { index, total, pending } = episodes
+    const ready = !pending && index >= 0 && index < total
+    return { previous: ready && index > 0, next: ready && index < total - 1 }
+})
+watch([() => state.postId, () => !!navigation.value], () => {
+    autoNext.value = false
+})
+const changeEpisode = (direction: -1 | 1) => {
+    if (!(direction === 1 ? navigation.value?.next : navigation.value?.previous)) return
+    panel.value = null
+    const play = !state.showError && !mediaError.value && (!showPlay.value || state.playStatus === PlayStatus.ENDED)
+    emit("change-episode", direction, play)
 }
+const videoContainerWH = computed(() => ({
+    "--video-container-width": state.size.width + "px",
+    "--video-aspect": state.size.width + " / " + state.size.height,
+}))
+const closePanels = () => {
+    panel.value = null
+    if (state.isShowToc) manager.setIsShowToc(false)
+}
+const { controlsHidden, onPointer, onLeave, onFocus, onFocusOut, reveal } = useMouse(videoContainerRef, controlsContainerRef, manager, volumeDragging, {
+    open: computed(() => !!panel.value || state.isShowToc),
+    close: closePanels,
+})
+useFullscreen(videoContainerRef, videoRef, manager)
+onClickOutside(videoContainerRef, closePanels)
+let revealOnly = false
 
-// 根据当前环境更新 isMobile
-localManager.setIsMobile(/mobile|Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent))
-
-localManager.setIsIphone(/iPhone/i.test(navigator.userAgent))
-
-const videoContainerRef = useTemplateRef<HTMLElement | null>("videoContainerRef")
-const videoRef = useTemplateRef<HTMLVideoElement | null>("videoRef")
-const controlsContainerRef = useTemplateRef<HTMLElement | null>("controlsContainerRef")
-
-const showPlayButton = computed(() => localPlayerState.playStatus !== PlayStatus.PLAYING)
-const showLoader = computed(() => localPlayerState.playStatus === PlayStatus.BUFFERING)
-const { queueSeekTime, syncPendingSeekTime, updateStateByVideo } = useProgress(videoRef, localManager, localPlayerState)
-
-const togglePlayPause = () => {
-    localManager.togglePlayPause()
+const handleSurface = () => {
+    // 触屏首次点击唤出已隐藏的控件, 关闭设置面板也不应改变播放状态.
+    if (panel.value || revealOnly) {
+        panel.value = null
+        revealOnly = false
+        reveal()
+        return
+    }
+    manager.togglePlayPause()
 }
 
 const handleDblclick = () => {
-    if (localPlayerState.isWebFullScreen) {
-        localManager.toggleWebFullScreen()
-        return
-    }
-
-    if (localPlayerState.isPictureInPicture) {
-        localManager.togglePictureInPicture()
-        return
-    }
-
-    localManager.toggleFullScreen()
+    if (state.isWebFullScreen) manager.toggleWebFullScreen()
+    else if (state.isPictureInPicture) manager.togglePictureInPicture()
+    else manager.toggleFullScreen()
 }
 
-const handleProgress = () => {
-    handleProgressBuffered()
+const canPip = computed(() => !!videoRef.value?.requestPictureInPicture && !!document.pictureInPictureEnabled)
+watch(
+    () => state.isPictureInPicture,
+    async (active) => {
+        const video = videoRef.value
+        if (!video) return
+        try {
+            if (active && canPip.value && document.pictureInPictureElement !== video) await video.requestPictureInPicture()
+            else if (!active && document.pictureInPictureElement === video) await document.exitPictureInPicture()
+        } catch {
+            // 权限或元数据未就绪时请求可能失败, 以实际窗口为准恢复字幕层.
+        } finally {
+            if (video === videoRef.value) state.isPictureInPicture = document.pictureInPictureElement === video
+        }
+    },
+)
+
+const { queueSeekTime, syncPendingSeekTime, updateStateByVideo } = useProgress(videoRef, manager, state)
+const updateDuration = () => {
+    const duration = videoRef.value?.duration
+    if (duration && Number.isFinite(duration)) manager.setDuration(duration)
 }
-
-/**
- * 获取方向媒体查询列表
- * @returns {MediaQueryList|null} 返回横屏方向的媒体查询列表, 如果环境不支持则返回 null
- */
-const getOrientationMediaQueryList = (): MediaQueryList | null => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-        return null
-    }
-
-    return window.matchMedia("(orientation: landscape)")
-}
-
-// 视频播放结束
-const handleEnded = () => {
-    localManager.end()
-}
-
-// 视频缓冲事件
-const handleWaiting = () => {
-    // 如果是播放状态, 则缓冲, 否则保持原状态
-    if (localPlayerState.playStatus === PlayStatus.PLAYING) {
-        localManager.buffering()
-    }
-}
-
-// 处理可以播放事件
-const handleCanplay = () => {
-    syncPendingSeekTime()
-
-    // 如果是缓冲状态, 则播放, 否则保持原状态
-    if (localPlayerState.playStatus === PlayStatus.BUFFERING) {
-        localManager.play()
-    }
+const handleTimeupdate = () => {
+    if (!state.isUserInput && !state.playProgress.isDragging && videoRef.value) manager.setCurrentTime(videoRef.value.currentTime)
 }
 
 const handleProgressBuffered = () => {
-    if (videoRef.value) {
-        const buffered = videoRef.value.buffered
-        if (buffered.length > 0) {
-            const bufferedEnd = buffered.end(buffered.length - 1)
-            localManager.setBuffered(bufferedEnd)
+    const video = videoRef.value
+    if (!video) return
+    // 跳转后可能存在不连续的已缓冲片段, 只显示当前所在片段的终点.
+    for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) <= video.currentTime && video.currentTime <= video.buffered.end(i)) {
+            manager.setBuffered(video.buffered.end(i))
+            return
         }
     }
+    manager.setBuffered(0)
 }
 
-// 根据 size 设置 video 容器的宽高
-const videoContainerWH = computed(() => {
-    const size = localPlayerState.size
-    return {
-        "--video-container-width": size.width + "px",
-        "--video-container-height": size.height + "px",
-        "--video-subtitle-font-size": subtitleFontSize.value,
-    }
+watch(
+    [() => state.isUserInput, () => state.playProgress.currentTime],
+    ([isUserInput, time]) => {
+        if (!isUserInput) return
+        if (state.playStatus === PlayStatus.ENDED && time < state.playProgress.duration) manager.pause()
+        queueSeekTime(time)
+        if (syncPendingSeekTime()) handleProgressBuffered()
+    },
+    { flush: "post" },
+)
+
+const handleWaiting = () => {
+    // waiting 表示正在等待分片, 此时调用 pause 会中断自动续播.
+    if (manager.isPlaying && !videoRef.value?.paused) manager.buffering()
+}
+const handlePause = () => {
+    if (videoRef.value?.paused && !videoRef.value.ended && !showPlay.value) manager.pause()
+}
+const handleMediaError = () => {
+    // HLS 的登录, 付费和恢复提示由自定义 loader 负责.
+    if (state.mediaType === MediaTypes.HLS || !directSrc.value) return
+    mediaError.value = "视频加载失败，请检查视频地址或格式。"
+    manager.pause()
+}
+
+// 切集时先解绑旧 video, 再让新节点接管事件. 已排队的旧 playing/ended/error
+// 不能反向更新新一集的状态, 旧节点退出画中画时也不能清空新节点的字幕.
+useEventListener(videoRef, "timeupdate", handleTimeupdate)
+useEventListener(videoRef, "loadedmetadata", updateStateByVideo)
+useEventListener(videoRef, "durationchange", updateDuration)
+useEventListener(videoRef, "progress", handleProgressBuffered)
+useEventListener(videoRef, "ended", () => {
+    if (state.playStatus === PlayStatus.ENDED) return
+    manager.end()
+    if (autoNext.value && !state.isLoop && !state.showError && !mediaError.value) changeEpisode(1)
+})
+useEventListener(videoRef, "playing", () => {
+    if (!videoRef.value?.paused) manager.play()
+})
+useEventListener(videoRef, "pause", handlePause)
+useEventListener(videoRef, "waiting", handleWaiting)
+useEventListener(videoRef, "canplay", syncPendingSeekTime)
+useEventListener(videoRef, "error", handleMediaError)
+useEventListener(videoRef, "enterpictureinpicture", () => {
+    state.isPictureInPicture = true
+})
+useEventListener(videoRef, "leavepictureinpicture", () => {
+    state.isPictureInPicture = false
 })
 
-const { isShowSubtitles, subtitlesSrc, srclang, subtitlesLabel } = useSubtitles(localPlayerState)
-const activeSubtitleCues = shallowRef<VTTCue[]>([])
-const subtitleFontSize = ref("16px")
-let subtitleTextTrack: TextTrack | null = null
-
-/**
- * 同步当前正在显示的 WebVTT cue, 为自定义字幕覆盖层提供内容.
- * @returns 无返回值.
- */
-const syncActiveSubtitleCues = (): void => {
-    if (!subtitleTextTrack?.activeCues) {
-        activeSubtitleCues.value = []
+const syncPlayback = async () => {
+    const video = videoRef.value
+    // 连播遇到登录或付费限制时停止, 禁止在已销毁的 HLS 源上继续等待播放.
+    if (state.showError && !showPlay.value) {
+        manager.pause()
         return
     }
-
-    activeSubtitleCues.value = Array.from(subtitleTextTrack.activeCues).filter((cue): cue is VTTCue => "text" in cue)
-}
-
-/**
- * 解除当前字幕轨道事件监听, 避免切换字幕语言后残留旧轨道回调.
- * @returns 无返回值.
- */
-const detachSubtitleTrack = (): void => {
-    subtitleTextTrack?.removeEventListener("cuechange", syncActiveSubtitleCues)
-    subtitleTextTrack = null
-    activeSubtitleCues.value = []
-}
-
-watch(
-    () => localPlayerState.subtitles.selectedSubtitlesLanguage,
-    () => detachSubtitleTrack(),
-)
-
-/**
- * 在字幕轨道加载完成后应用默认 cue 布局, 字幕文件已有的自定义布局保持不变.
- * @param event 字幕 track 元素触发的加载事件.
- * @returns 无返回值.
- */
-const handleSubtitlesLoad = (event: Event): void => {
-    const trackElement = event.currentTarget
-    if (!(trackElement instanceof HTMLTrackElement)) return
-
-    detachSubtitleTrack()
-    subtitleTextTrack = trackElement.track
-    applyDefaultSubtitleCueSettings(trackElement.track)
-    trackElement.track.mode = localPlayerState.isPictureInPicture ? "showing" : "hidden"
-    trackElement.track.addEventListener("cuechange", syncActiveSubtitleCues)
-    syncActiveSubtitleCues()
-}
-
-/**
- * 将浏览器解析后的 WebVTT cue 内容转换为安全的 HTML 字符串, 保留粗体和斜体等内联标记.
- * @param cue 当前需要渲染的 WebVTT cue.
- * @returns 由浏览器 WebVTT 解析器生成的 HTML 字符串.
- */
-const getSubtitleCueHtml = (cue: VTTCue): string => {
-    const container = document.createElement("span")
-    container.append(cue.getCueAsHTML())
-    return container.innerHTML
-}
-
-const updateCueFontSize = () => {
-    if (videoRef.value) {
-        const width = videoRef.value.clientWidth
-        let fontSize = "16px"
-
-        if (width <= 600) {
-            fontSize = "16px"
-        } else if (width > 600 && width <= 1200) {
-            fontSize = "24px"
-        } else if (width > 1200) {
-            fontSize = "60px"
-        }
-
-        subtitleFontSize.value = fontSize
+    if (!video || manager.isBuffering) return
+    if (!manager.isPlaying) {
+        if (!video.paused) video.pause()
+        return
+    }
+    if (!video.paused) return
+    try {
+        await video.play()
+    } catch (error) {
+        // 快速暂停或切源会取消前一个 play 请求, 旧 Promise 不得覆盖新视频的状态.
+        if (video !== videoRef.value || !video.paused || !manager.isPlaying) return
+        manager.pause()
+        if ((error as Error).name === "NotSupportedError") handleMediaError()
     }
 }
-
-// 监控 video 元素的宽度, 设置 ::cue 的字体大小
-useResizeObserver(videoContainerRef, () => {
-    updateCueFontSize()
-})
-
-const { handleFullscreenChange, handleOrientationChange } = useFullscreen(videoContainerRef, videoRef, localManager, localPlayerState)
-
-const { controlsHidden, handleMousemove, handleMouseenter, handleMouseleave } = useMouse(controlsContainerRef, localManager)
-
+watch([() => state.playStatus, () => state.showError], syncPlayback, { flush: "post" })
 watch(
-    () => localPlayerState.isPictureInPicture,
-    (isPictureInPicture) => {
-        if (subtitleTextTrack) {
-            subtitleTextTrack.mode = isPictureInPicture ? "showing" : "hidden"
-            syncActiveSubtitleCues()
-        }
-
-        if (videoRef.value && isPictureInPicture) {
-            videoRef.value.requestPictureInPicture()
-        }
-        if (!isPictureInPicture && document.pictureInPictureElement) {
-            document.exitPictureInPicture()
-        }
-    },
-)
-
-// 根据 playStatus 控制 video 播放暂停
-watch(
-    () => localPlayerState.playStatus,
-    (playStatus) => {
-        if (videoRef.value) {
-            if (playStatus === PlayStatus.PLAYING) {
-                videoRef.value.play()
-            } else {
-                videoRef.value.pause()
-            }
-        }
-    },
-)
-
-// 视频加载完成
-const handleLoadedmetadata = () => {
-    if (videoRef.value) {
-        handleProgressBuffered()
-        updateStateByVideo()
-    }
-}
-
-// 监听 video 元素的 timeupdate 事件
-const handleTimeupdate = () => {
-    if (localPlayerState.isUserInput || localPlayerState.playProgress.isDragging) return
-    if (videoRef.value) {
-        localManager.setUserInput(false)
-        localManager.setCurrentTime(videoRef.value.currentTime)
-    }
-}
-
-// 监听用户输入进度变化
-watch(
-    () => localPlayerState.isUserInput,
-    (isUserInput) => {
-        if (!isUserInput) return
-
-        queueSeekTime(localPlayerState.playProgress.currentTime)
-
-        if (syncPendingSeekTime() && !localPlayerState.playProgress.isDragging) {
-            handleProgressBuffered()
-        }
-    },
-)
-
-watch(
-    () => localPlayerState.volume.volume,
+    () => state.volume.volume,
     (volume) => {
         if (videoRef.value) videoRef.value.volume = volume / 100
     },
 )
-
 watch(
-    () => localPlayerState.playbackRate,
-    (playbackRate) => {
-        if (videoRef.value) videoRef.value.playbackRate = playbackRate
+    () => state.volume.muted,
+    (muted) => {
+        if (videoRef.value) videoRef.value.muted = muted
+    },
+)
+watch(
+    () => state.playbackRate,
+    (rate) => {
+        if (videoRef.value) videoRef.value.playbackRate = rate
+    },
+)
+watch(
+    () => state.isLoop,
+    (loop) => {
+        if (videoRef.value) videoRef.value.loop = loop
     },
 )
 
+const { hls, destroyHls, loadHls } = useHls(videoRef, manager, state)
 watch(
-    () => localPlayerState.isLoop,
-    (isLoop) => {
-        if (videoRef.value) videoRef.value.loop = isLoop
+    () => state.playLevel.level,
+    (level) => {
+        const instance = hls.value
+        if (!instance) return
+        const index = instance.levels.findIndex((item) => getVideoQualityLabel(item.height) === level)
+        if (index !== -1 && index !== instance.currentLevel) instance.currentLevel = index
     },
 )
 
-const { hls, destroyHls, loadHls } = useHls(videoRef, localManager, localPlayerState)
-
-// 监听用户选择清晰度的变化
+// 切集可能只更新 videoID 而保留上一集的 src. HLS 只允许从自定义 loader 加载.
+const directSrc = computed(() => (state.mediaType === MediaTypes.HLS ? undefined : state.src || undefined))
+const sourceKey = computed(() => JSON.stringify([state.postId, state.videoID, state.mediaType, directSrc.value]))
 watch(
-    () => localPlayerState.playLevel.level,
-    (newVal) => {
-        if (!hls.value) return
-        const levels = hls.value.levels
-        if (levels) {
-            const levelIndex = levels.findIndex((level) => {
-                return getVideoQualityLabel(level.height) === newVal
-            })
-
-            if (levelIndex !== -1 && hls.value) {
-                hls.value.currentLevel = levelIndex
-            }
+    videoRef,
+    (video, oldVideo) => {
+        if (!video) return
+        if (oldVideo && !oldVideo.paused) oldVideo.pause()
+        destroyHls()
+        panel.value = null
+        mediaError.value = ""
+        state.isPictureInPicture = false
+        manager.setBuffered(0)
+        manager.setDuration(0)
+        manager.setPlayLevelAllLevels({})
+        if (oldVideo && !state.isUserInput) manager.setCurrentTime(0)
+        queueSeekTime(state.playProgress.currentTime)
+        if (state.videoID || state.localVideoSubtitlesURLs.length) {
+            manager.clearLocalVideoSubtitlesURLs()
+            manager.setSubtitles({ selectedSubtitlesLanguage: "disabled" })
+            manager.setSubtitlesByVideoHashIdAuto()
         }
+        if (state.videoID && state.mediaType === MediaTypes.HLS) loadHls()
+        if (manager.isPlaying) void syncPlayback()
     },
-    { immediate: true },
+    { flush: "post" },
 )
 
-// 监听是否为 iphone, 如果是 iphone 则将 poster 设置为空
-watch(
-    () => localPlayerState.isIphone,
-    (isIphone) => {
-        if (isIphone) {
-            localManager.setPoster("")
-        }
-    },
-)
-
-const updateVideo = () => {
-    if (localPlayerState.mediaType === MediaTypes.HLS) {
-        loadHls()
-    }
-
-    // 非 hls
-    if ([MediaTypes.MP4, MediaTypes.WEBM].includes(localPlayerState.mediaType)) {
-        handleLoadedmetadata()
-    }
-
-    // 监听屏幕方向变化
-    if (videoRef.value) {
-        const mediaQueryList = getOrientationMediaQueryList()
-        if (!mediaQueryList) return
-
-        mediaQueryList.addEventListener("change", handleOrientationChange)
-    }
-}
-
-// TODO 后续观察是否需要监听 src 变化
-
-// 监听 src 变化
-watch(
-    () => [localPlayerState.videoID, videoRef.value],
-    async ([videoID, videoEl]) => {
-        // 只有在 videoID 和 videoRef 都准备好时才执行
-        if (videoID && videoEl) {
-            queueSeekTime(localPlayerState.playProgress.currentTime)
-            localManager.setSubtitlesByVideoHashIdAuto()
-            updateVideo()
-            await nextTick()
-            syncPendingSeekTime()
-        }
-    },
-    { immediate: true },
-)
-
-// Nuxt 适配: 公开文章页 SSR 水合不阻塞渲染, 视频播放器可能先于 initStores 的登录恢复挂载,
-// 首次 HLS 请求无 token 会被后端拒绝并显示"请登录后观看视频"; 登录恢复(accessToken 由空变非空)后
-// 清除错误提示并重载视频, 与 SPA 中间件阻塞首帧后的登录态时序保持一致.
+// Nuxt 公开文章页 SSR 水合不阻塞渲染, 播放器可能先于 initStores 登录恢复挂载.
+// 保留登录恢复时重载 HLS 的逻辑, token 轮换与退出登录不触发重载.
 const userStore = useUserStore()
 watch(
     () => userStore.accessToken,
     (token, prevToken) => {
-        // 仅在登录恢复(空 → 非空)且已有视频源时重载; token 轮换与退出登录不触发重载
-        if (!token || prevToken || !localPlayerState.videoID) {
-            return
-        }
-
-        localManager.setShowError(false)
-        localManager.setErrMsg("")
-        updateVideo()
+        if (!token || prevToken || !state.videoID) return
+        manager.setShowError(false)
+        manager.setErrMsg("")
+        if (state.mediaType === MediaTypes.HLS) loadHls()
     },
 )
 
-onMounted(() => {
-    updateCueFontSize()
-})
-
 onBeforeUnmount(() => {
-    // 移除屏幕方向变化监听
-    const mediaQueryList = getOrientationMediaQueryList()
-    if (mediaQueryList) {
-        mediaQueryList.removeEventListener("change", handleOrientationChange)
-    }
-
-    detachSubtitleTrack()
-
-    localManager.destroy()
-
+    if (videoRef.value && !videoRef.value.paused) videoRef.value.pause()
+    manager.clearLocalVideoSubtitlesURLs()
     destroyHls()
 })
 </script>
 
-<style lang="scss">
+<style lang="scss" scoped>
 @use "./style.module.scss";
 </style>

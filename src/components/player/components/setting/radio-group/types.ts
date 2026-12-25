@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 类型
+ * Description : 播放器单选项和分段、倍速及多轨列表布局
  */
 
 export interface RadioOption<T> {
@@ -12,6 +12,7 @@ export interface RadioOption<T> {
 }
 
 export interface RadioGroupProps<T> {
+    layout?: "row" | "rates" | "list"
     title?: string
     options: RadioOption<T>[]
     modelValue: T

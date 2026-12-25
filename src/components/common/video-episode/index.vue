@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频集数
+ * Description : 视频集数、权限图标和当前集动画
 -->
 
 <template>
@@ -17,7 +17,7 @@
             <JIcon v-if="isShowLock(effectivePaid, treeMap[i]?.is_free!)" :name="IconKeys.Lock" :custom-class="`icon-lock`" class="icon" />
             <JIcon v-if="!isShowLock(effectivePaid, treeMap[i]?.is_free!)" :name="IconKeys.Play" :custom-class="`icon-unlock`" class="icon" />
             <span class="episode-index">{{ orderDisplay(treeMap[i]?.video_order!) }}</span>
-            <div class="active-animation" v-if="isCurrentEpisode(treeMap[i]!)"></div>
+            <EpisodeActiveAnimation v-if="isCurrentEpisode(treeMap[i]!)" aria-hidden="true" />
         </div>
     </div>
 </template>
@@ -28,6 +28,7 @@ import type { PostVideoTocTree } from "@/api/post/common"
 import JIcon, { IconKeys } from "@/components/common/icons"
 
 import { useVideoTocTree } from "../video-toc-tree-base"
+import EpisodeActiveAnimation from "./active-animation.vue"
 import type { VideoEpisodeProps } from "./types.ts"
 
 defineOptions({ name: "VideoEpisode" })
@@ -181,60 +182,10 @@ const isCurrentEpisode = (item?: PostVideoTocTree) => {
     transition: all 0.3s ease;
 }
 
-/**
-参考: https://css-loaders.com/bars/
-HTML: <div class="active-animation"></div>
-*/
 .active-animation {
     position: absolute;
     top: 3px;
     right: 2px;
-    width: 12px;
-    height: 12px;
-    aspect-ratio: 0.75;
-    --c: no-repeat linear-gradient(var(--jpz-text-color-secondary) 0 0);
-    background:
-        var(--c) 0% 50%,
-        var(--c) 50% 50%,
-        var(--c) 100% 50%;
-    animation: l7 1s infinite linear alternate;
-}
-@keyframes l7 {
-    0% {
-        background-size:
-            20% 50%,
-            20% 50%,
-            20% 50%;
-    }
-    20% {
-        background-size:
-            20% 20%,
-            20% 50%,
-            20% 50%;
-    }
-    40% {
-        background-size:
-            20% 100%,
-            20% 20%,
-            20% 50%;
-    }
-    60% {
-        background-size:
-            20% 50%,
-            20% 100%,
-            20% 20%;
-    }
-    80% {
-        background-size:
-            20% 50%,
-            20% 50%,
-            20% 100%;
-    }
-    100% {
-        background-size:
-            20% 50%,
-            20% 50%,
-            20% 50%;
-    }
+    color: var(--jpz-text-color-secondary);
 }
 </style>

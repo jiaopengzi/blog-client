@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : VideoEpisode 剧集左上角 icon 显示状态矩阵的单元测试 (bug02 260829-05)
+ * Description : VideoEpisode 集数选中动画与左上角 icon 显示状态矩阵的单元测试
  */
 
 import { mount } from "@vue/test-utils"
@@ -82,6 +82,27 @@ const isPaidStyle = (el: ReturnType<typeof getItems>[number]) => {
 const iconOf = (el: ReturnType<typeof getItems>[number]) => {
     return el.find(".mock-j-icon").attributes("data-name") || null
 }
+
+it("选中动画只标记当前集, 点击和外部切集时均跟随原集号", async () => {
+    const episodeList = [makeVideo(4, true), makeVideo(8, false)]
+    const wrapper = mountEpisode({ episodeList, currentVideoOrder: 4 })
+    const checkCurrent = (order: number) => {
+        expect(wrapper.findAll(".active-animation")).toHaveLength(1)
+        const current = wrapper.get(".episode-item-active")
+        expect(current.get(".episode-index").text()).toBe(String(order))
+        expect(current.get(".active-animation").attributes("aria-hidden")).toBe("true")
+    }
+
+    checkCurrent(4)
+    await getItems(wrapper)[1]!.trigger("click")
+    checkCurrent(8)
+    await wrapper.get(".active-animation").trigger("click")
+    expect(wrapper.emitted("video-select")).toEqual([[episodeList[1]]])
+    await wrapper.setProps({ currentVideoOrder: 8 })
+    await wrapper.setProps({ currentVideoOrder: 4 })
+    checkCurrent(4)
+    wrapper.unmount()
+})
 
 /**
  * icon 显示状态矩阵 (锁定基准, 与 SPA commit 805cd812 行为一致):

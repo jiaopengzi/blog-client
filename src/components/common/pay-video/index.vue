@@ -3,23 +3,22 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 付费视频
+ * Description : 付费视频, 目录选集和播放器连续切集共享权限与观看进度
 -->
 
 <template>
     <div class="pay-video-container" v-if="hasVideo">
         <div class="pay-video-player video-player-box">
-            <VideoPlayer :player-state="state">
+            <VideoPlayer :player-state="state" :episodes="episodes" @change-episode="changeEpisode">
                 <template #toc>
-                    <div class="video-toc" v-if="isShowToc && state.isShowToc">
-                        <div class="toc-header">
-                            <span class="toc-title">视频目录</span>
-                            <el-button type="info" text class="close-toc-button" @click="manager.setIsShowToc(false)">关闭目录</el-button>
-                        </div>
-                        <div class="toc-content">
-                            <VideoTocTreeDisplay :tree-list="localTreeList" :current-node-key="currentTreeId" @video-select="handleSelect" />
-                        </div>
-                    </div>
+                    <VideoTocTreeDisplay
+                        v-if="isShowToc && state.isShowToc"
+                        :tree-list="localTreeList"
+                        :current-node-key="currentTreeId"
+                        :is-paid="localIsPaid"
+                        @close="manager.setIsShowToc(false)"
+                        @video-select="handleSelect"
+                    />
                 </template>
             </VideoPlayer>
         </div>
@@ -35,7 +34,6 @@ import type { PostVideoTocTree } from "@/api/post/common"
 import VideoPlayer from "@/components/player"
 
 import VideoEpisode from "../video-episode"
-import type { Data } from "../video-toc-tree-base"
 import VideoTocTreeDisplay from "../video-toc-tree-display"
 import { usePayVideo } from "./hooks"
 import type { PayVideoProps } from "./types.ts"
@@ -48,8 +46,20 @@ const localIsAdminVideo = ref<boolean>(isAdminVideo)
 const localTreeList = ref<PostVideoTocTree[]>(toc || [])
 const localIsPaid = ref<boolean>(isPaid)
 
-const { isShowEpisode, isShowToc, hasVideo, manager, state, switchVideoProgress, currentVideoOrder, currentTreeId, fetchData, setCurrentVideoProgress } =
-    usePayVideo(localTreeList, localPostId, localIsAdminVideo)
+const {
+    isShowEpisode,
+    isShowToc,
+    hasVideo,
+    manager,
+    state,
+    episodes,
+    changeEpisode,
+    switchVideoProgress,
+    currentVideoOrder,
+    currentTreeId,
+    fetchData,
+    setCurrentVideoProgress,
+} = usePayVideo(localTreeList, localPostId, localIsAdminVideo)
 
 const hasInitializedVideoData = ref(false)
 
@@ -79,7 +89,7 @@ watch(
         }
 
         // 仅文章 ID 变化且目录树未变化时, 只同步当前文章的观看进度, 避免重复请求 is-free.
-        if (newPostId && newPostId !== oldPostId && localTreeList.value.length > 0) {
+        if (newPostId !== oldPostId && localTreeList.value.length > 0) {
             await setCurrentVideoProgress(newPostId)
         }
     },
@@ -96,9 +106,10 @@ watch(
     { immediate: true },
 )
 
-// 用户选择视频
-const handleSelect = (val: Data) => {
-    switchVideoProgress(val.file_id_hash)
+// 目录和下方集数仍保留手选后暂停的行为, 只有播放器可以请求连续播放.
+const handleSelect = (val: PostVideoTocTree) => {
+    if (val.is_chapter || !val.file_id_hash) return
+    void switchVideoProgress(val.file_id_hash)
     manager.setIsShowToc(false)
 }
 </script>
@@ -126,50 +137,6 @@ const handleSelect = (val: Data) => {
     .pay-video-player {
         position: relative;
         width: 100%;
-
-        .video-toc {
-            position: absolute;
-            top: 0;
-            right: 0;
-            width: 100%;
-            height: 100%;
-            background-color: color-mix(in srgb, var(--jpz-bg-color) 90%, transparent);
-            backdrop-filter: blur(12px);
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-            z-index: 1001;
-
-            .toc-header {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 12px 16px;
-                border-bottom: 1px solid var(--jpz-border-color);
-
-                .toc-title {
-                    font-size: 16px;
-                    font-weight: 600;
-                    color: var(--jpz-text-color-primary);
-                }
-
-                .close-toc-button {
-                    margin: 0;
-                    color: var(--jpz-text-color-secondary);
-
-                    &:hover {
-                        color: var(--jpz-text-color-primary);
-                        background-color: var(--jpz-bg-color-overlay);
-                    }
-                }
-            }
-
-            .toc-content {
-                flex: 1;
-                overflow: auto;
-                padding: 0 8px 16px 8px;
-            }
-        }
     }
 }
 </style>

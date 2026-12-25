@@ -3,45 +3,48 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频进度条
+ * Description : 播放进度条和主题时间提示, 支持键盘与指针预览并在松开后跳转
 -->
 
 <template>
-    <!-- 视频进度条 -->
-    <div
-        ref="progressBar"
-        class="progress-bar"
-        @mousedown="onProgressBarClick"
-        @mouseleave="onProgressBarMouseleave"
-        @mousemove="onProgressBarMousemove"
-        @touchstart.passive="onProgressBarClick"
-    >
-        <!-- 缓冲 -->
-        <div ref="buffered" class="buffered"></div>
-
-        <!-- 已经播放进度 -->
-        <div ref="played" class="played"></div>
-
-        <!-- 鼠标滑动提示 -->
-        <div ref="tooltip" class="tooltip"></div>
-
-        <!-- 滑块 -->
-        <div ref="slider" class="slider" @mousedown="onSliderDown" @touchstart.passive="onSliderDown"></div>
-
-        <!-- 透明的点击区域 -->
-        <div ref="clickAreaRef" class="click-area"></div>
+    <div class="progress-bar" :class="{ dragging: dragId !== null }">
+        <input
+            aria-label="播放进度"
+            type="range"
+            min="0"
+            :max="duration"
+            step="any"
+            :disabled="!duration"
+            :value="displayTime"
+            :aria-valuetext="`${formatDurationTime(displayTime)}，共 ${formatDurationTime(duration)}`"
+            @pointerdown="beginDrag"
+            @pointermove="preview"
+            @pointerleave="leave"
+            @pointerup="finishDrag"
+            @pointercancel="cancelDrag"
+            @lostpointercapture="cancelDrag"
+            @keydown="onKeydown"
+            @input="onInput"
+        />
+        <div class="rail" aria-hidden="true">
+            <div class="buffered" :style="{ width: percent(playProgress.buffered) }"></div>
+            <div class="played" :style="{ width: percent(displayTime) }"></div>
+        </div>
+        <span v-if="previewTime !== null" class="time-tip" aria-hidden="true" :style="{ '--anchor': percent(previewTime) }">
+            {{ formatDurationTime(previewTime) }}
+        </span>
     </div>
 </template>
 
 <script lang="ts" setup>
-import { onBeforeUnmount, useTemplateRef, watch } from "vue"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
 
 import type { PlayProgress } from "@/components/player/types"
 import { formatDurationTime } from "@/utils/dateTime"
 
 defineOptions({ name: "VideoProgressBar" })
 
-const props = defineProps<{
+const { playProgress } = defineProps<{
     playProgress: PlayProgress
 }>()
 
@@ -50,322 +53,179 @@ const emit = defineEmits<{
     (e: "is-dragging", status: boolean): void
 }>()
 
-const progressBarRef = useTemplateRef<HTMLDivElement | null>("progressBar")
-const bufferedRef = useTemplateRef<HTMLDivElement | null>("buffered")
-const playedRef = useTemplateRef<HTMLDivElement | null>("played")
-const tooltipRef = useTemplateRef<HTMLDivElement | null>("tooltip")
-const sliderRef = useTemplateRef<HTMLDivElement | null>("slider")
-const clickAreaRef = useTemplateRef<HTMLDivElement | null>("clickAreaRef")
+const dragId = ref<number | null>(null)
+const previewTime = ref<number | null>(null)
 
-const getCurrentTimeAndOffsetX = (offsetX: number, totalWidth: number) => {
-    const duration = props.playProgress.duration
-    const stepPixelLength = totalWidth / duration // 每秒对应的像素长度
-    const currentTime = Math.round(offsetX / stepPixelLength) // round 四舍五入为整数秒
-    const adjustedOffsetX = currentTime * stepPixelLength
-    return { currentTime, adjustedOffsetX }
+// metadata 尚未到达或直播时长为 Infinity 时没有可定位区间, 禁止跳转和百分比除零.
+const duration = computed(() => (Number.isFinite(playProgress.duration) && playProgress.duration > 0 ? playProgress.duration : 0))
+const clampTime = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.min(duration.value, value)) : 0)
+const percent = (value = 0) => (duration.value ? `${(clampTime(value) / duration.value) * 100}%` : "0%")
+const displayTime = computed(() => (dragId.value !== null && previewTime.value !== null ? previewTime.value : clampTime(playProgress.currentTime)))
+
+const seek = (time: number) => {
+    const target = clampTime(time)
+    if (duration.value && target !== playProgress.currentTime) emit("seek", target)
 }
 
-let isDragging = false
-
-const addDocumentEventListeners = () => {
-    document.addEventListener("mousemove", onSliderPointerMove)
-    document.addEventListener("touchmove", onSliderPointerMove)
-    document.addEventListener("mouseup", onSliderPointerUp)
-    document.addEventListener("touchend", onSliderPointerUp)
+// 全宽都是热区, 指针捕获后即使拖出播放器也按当前横坐标裁剪到首尾.
+const pointerTime = (event: PointerEvent) => {
+    const { left, width } = (event.currentTarget as HTMLInputElement).getBoundingClientRect()
+    return width > 0 && duration.value ? clampTime(((event.clientX - left) / width) * duration.value) : null
 }
 
-const removeDocumentEventListeners = () => {
-    document.removeEventListener("mousemove", onSliderPointerMove)
-    document.removeEventListener("touchmove", onSliderPointerMove)
-    document.removeEventListener("mouseup", onSliderPointerUp)
-    document.removeEventListener("touchend", onSliderPointerUp)
+const beginDrag = (event: PointerEvent) => {
+    if (!event.isPrimary || event.button !== 0 || dragId.value !== null) return
+    const time = pointerTime(event)
+    if (time === null) return
+
+    // 鼠标和触控共用预览逻辑, 阻止原生拖拽在移动过程中不断提交 seek.
+    event.preventDefault()
+    const input = event.currentTarget as HTMLInputElement
+    input.setPointerCapture(event.pointerId)
+    dragId.value = event.pointerId
+    previewTime.value = time
+    emit("is-dragging", true)
 }
 
-/**
- * @description: 获取进度条的相关数据
- * @param event
- * @return { rect, offsetX, totalWidth, currentTime, adjustedOffsetX }
- * - rect: 进度条的 DOMRect 对象
- * - offsetX: 进度条上相对于左侧的偏移量
- * - totalWidth: 进度条的总宽度
- * - currentTime: 根据 offsetX 计算出的当前时间 (秒)
- */
-const getProgressBarData = (
-    event: MouseEvent | TouchEvent,
-): { rect: DOMRect; offsetX: number; totalWidth: number; currentTime: number; adjustedOffsetX: number } | null => {
-    if (progressBarRef.value && sliderRef.value && playedRef.value) {
-        const rect = progressBarRef.value.getBoundingClientRect()
-        let offsetX = getClientX(event) - rect.left
-        const totalWidth = rect.width
-
-        // 限制 offsetX 在 0 和 totalWidth 之间
-        offsetX = Math.max(0, Math.min(offsetX, totalWidth))
-        const { currentTime, adjustedOffsetX } = getCurrentTimeAndOffsetX(offsetX, totalWidth)
-
-        return { rect, offsetX, totalWidth, currentTime, adjustedOffsetX }
-    }
-    return null
+const preview = (event: PointerEvent) => {
+    if (dragId.value === null ? event.pointerType !== "mouse" : dragId.value !== event.pointerId) return
+    previewTime.value = pointerTime(event)
 }
 
-const onProgressBarClick = (event: MouseEvent | TouchEvent) => {
-    // 如果正在拖拽, 则不处理点击事件
-    emit("is-dragging", isDragging)
-    if (isDragging) return
+const leave = () => {
+    if (dragId.value === null) previewTime.value = null
+}
 
-    const data = getProgressBarData(event)
-    if (data) {
-        const { offsetX, totalWidth, currentTime, adjustedOffsetX } = data
+const resetDrag = () => {
+    previewTime.value = null
+    if (dragId.value === null) return
+    dragId.value = null
+    emit("is-dragging", false)
+}
 
-        updateSliderAndPlayed(offsetX, totalWidth)
+const finishDrag = (event: PointerEvent) => {
+    if (dragId.value !== event.pointerId) return
+    const time = pointerTime(event)
+    resetDrag()
+    if (time !== null) seek(time)
+}
 
-        const onMouseUp = () => {
-            removeDocumentEventListeners()
+const cancelDrag = (event: PointerEvent) => {
+    if (dragId.value === event.pointerId) resetDrag()
+}
 
-            // 调整滑块和已播放进度条位置到最近的步长位置
-            updateSliderAndPlayed(adjustedOffsetX, totalWidth)
+// 原生 range 保留辅助技术输入和 Home/End 等操作. step=any 支持跳至非整秒末尾,
+// 方向键使用固定时间步长, 避免不同长度的视频按百分比跳转时跨度过大.
+const onInput = (event: Event) => {
+    if (dragId.value === null) seek((event.currentTarget as HTMLInputElement).valueAsNumber)
+}
 
-            // 如果 currentTime 发生变化, 才触发 seek 事件
-            if (currentTime !== props.playProgress.currentTime) {
-                emit("seek", currentTime)
-            }
-
-            if (tooltipRef.value) {
-                tooltipRef.value.style.display = "none"
-            }
-
-            // 添加原来的鼠标抬起和触摸结束事件监听器
-            addDocumentEventListeners()
-        }
-
-        // 监听鼠标抬起和触摸结束事件, 只执行一次
-        document.addEventListener("mouseup", onMouseUp, { once: true })
-        document.addEventListener("touchend", onMouseUp, { once: true })
+const onKeydown = (event: KeyboardEvent) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown" || event.key === "ArrowRight" || event.key === "ArrowUp") {
+        event.preventDefault()
+        if (dragId.value === null) seek(displayTime.value + (event.key === "ArrowLeft" || event.key === "ArrowDown" ? -10 : 10))
     }
 }
 
-const showTooltip = (offsetX: number, currentTime: number, rect: DOMRect) => {
-    // 如果 tooltip 存在且 currentTime 在合理范围内, 则显示 tooltip
-    if (tooltipRef.value && currentTime >= 0 && currentTime <= props.playProgress.duration) {
-        tooltipRef.value.textContent = formatDurationTime(currentTime)
-        tooltipRef.value.style.left = `${offsetX}px`
-        tooltipRef.value.style.display = "block"
-
-        // 确保 tooltip 不会溢出屏幕边界
-        const tooltipRect = tooltipRef.value.getBoundingClientRect()
-        if (tooltipRect.right >= rect.right) {
-            tooltipRef.value.style.left = `${rect.right - rect.left - tooltipRect.width}px`
-        } else if (tooltipRect.left < 0) {
-            tooltipRef.value.style.left = `0px`
-        }
-    }
-}
-
-// 鼠标移动到进度条上, 显示时间提示
-const onProgressBarMousemove = (event: MouseEvent) => {
-    const data = getProgressBarData(event)
-    if (data) {
-        const { rect, offsetX, currentTime } = data
-
-        showTooltip(offsetX, currentTime, rect)
-    }
-}
-
-// 鼠标移出进度条, 隐藏时间提示
-const onProgressBarMouseleave = () => {
-    if (!isDragging && tooltipRef.value) {
-        emit("is-dragging", isDragging)
-        tooltipRef.value.style.display = "none"
-    }
-}
-
-// 监听播放进度变化, 更新滑块和进度条
-watch(
-    () => props.playProgress,
-    (newPlayProgress) => {
-        if (progressBarRef.value && playedRef.value && sliderRef.value && bufferedRef.value) {
-            const percentProgress = newPlayProgress.currentTime / newPlayProgress.duration
-            playedRef.value.style.width = `${percentProgress * 100}%`
-            sliderRef.value.style.left = `${percentProgress * 100}%`
-
-            if (newPlayProgress.buffered) {
-                const percentBuffered = newPlayProgress.buffered / newPlayProgress.duration
-                bufferedRef.value.style.width = `${percentBuffered * 100}%`
-            }
-        }
-    },
-
-    // 因为 playProgress 是对象, 所以需要深度监听
-    { deep: true },
-)
-
-// 处理滑块的按下事件 (鼠标和触摸)
-const onSliderDown = () => {
-    isDragging = true
-    emit("is-dragging", isDragging)
-    addDocumentEventListeners()
-}
-
-const getClientX = (event: MouseEvent | TouchEvent) => {
-    if (event.type.startsWith("touch")) {
-        return (event as TouchEvent).touches[0]!.clientX
-    } else {
-        return (event as MouseEvent).clientX
-    }
-}
-
-const updateSliderAndPlayed = (offsetX: number, totalWidth: number) => {
-    if (sliderRef.value && playedRef.value) {
-        sliderRef.value.style.left = `${(offsetX / totalWidth) * 100}%`
-        playedRef.value.style.width = `${(offsetX / totalWidth) * 100}%`
-    }
-}
-
-const onSliderPointerMove = (event: MouseEvent | TouchEvent) => {
-    const data = getProgressBarData(event)
-    if (isDragging && data) {
-        const { rect, offsetX, totalWidth, currentTime } = data
-
-        // 即时响应滑块和已播放进度条位置变化
-        updateSliderAndPlayed(offsetX, totalWidth)
-
-        showTooltip(offsetX, currentTime, rect)
-    }
-}
-
-const onSliderPointerUp = () => {
-    isDragging = false
-    emit("is-dragging", isDragging)
-    removeDocumentEventListeners()
-
-    if (progressBarRef.value && sliderRef.value && playedRef.value) {
-        const rect = progressBarRef.value.getBoundingClientRect()
-        const totalWidth = rect.width
-        // 计算滑块中心点的 offsetX
-        const { left: sliderRefLeft, width: sliderRefWidth } = sliderRef.value.getBoundingClientRect()
-        let offsetX = sliderRefLeft + sliderRefWidth / 2 - rect.left
-
-        // 限制 offsetX 在 0 和 totalWidth 之间
-        offsetX = Math.max(0, Math.min(offsetX, totalWidth))
-
-        const { currentTime, adjustedOffsetX } = getCurrentTimeAndOffsetX(offsetX, totalWidth)
-
-        // 调整滑块和已播放进度条位置到最近的步长位置
-        updateSliderAndPlayed(adjustedOffsetX, totalWidth)
-
-        // 如果 currentTime 发生变化, 才触发 seek 事件
-        if (currentTime !== props.playProgress.currentTime) {
-            emit("seek", currentTime)
-        }
-
-        if (tooltipRef.value) {
-            tooltipRef.value.style.display = "none"
-        }
-    }
-}
-
-// 组件销毁时移除事件监听器
-onBeforeUnmount(() => {
-    removeDocumentEventListeners()
-})
+watch(duration, resetDrag)
+onBeforeUnmount(resetDrag)
 </script>
 
 <style lang="scss" scoped>
-$bar-height: 6px;
-
 .progress-bar {
     position: relative;
-    height: $bar-height;
-    background: #ccc;
-    cursor: pointer;
-    border-radius: 3px;
+    width: 100%;
+    height: 24px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
     user-select: none;
-    margin: 0 16px;
+
+    input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+        touch-action: none;
+
+        &:disabled {
+            cursor: default;
+        }
+
+        &:focus-visible + .rail {
+            outline: 2px solid white;
+            outline-offset: 5px;
+        }
+    }
+
+    .rail {
+        width: 100%;
+        height: 4px;
+        background: #ffffff42;
+        border-radius: var(--player-radius);
+        position: relative;
+        pointer-events: none;
+    }
+
+    .buffered,
+    .played {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: inherit;
+    }
 
     .buffered {
-        position: absolute;
-        top: 0;
-        left: 0;
-        height: $bar-height;
-        background: #aaa;
-        border-radius: 3px;
-        z-index: 1;
+        background: #ffffff63;
     }
 
     .played {
-        position: absolute;
-        top: 0;
-        left: 0;
-        height: $bar-height;
-        background: var(--jpz-color-primary);
-        border-radius: 3px;
-        z-index: 2;
-    }
+        background: var(--player-accent);
 
-    .tooltip {
-        position: absolute;
-        bottom: 40px;
-        background-color: #000000b3;
-        color: white;
-        border-radius: 3px;
-        font-size: 12px;
-        margin: 0;
-        padding: 5px;
-
-        // 内容水平和垂直居中
-        width: max-content;
-        height: 20px;
-        line-height: 20px;
-
-        display: none;
-    }
-
-    .slider {
-        position: absolute;
-        top: 50%;
-        left: 0;
-        width: 15px;
-        height: 15px;
-        background: #fff;
-        border-radius: 50%;
-        transform: translate(-50%, -50%);
-        z-index: 3;
-        cursor: pointer;
-        border: 2px solid var(--jpz-color-primary);
-
-        transition: transform 0.2s ease;
-
-        // 增大滑块的选中范围
-        &::before {
+        &::after {
             content: "";
             position: absolute;
             top: 50%;
-            left: 50%;
-            width: 40px;
-            height: 40px;
+            left: 100%;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: white;
+            box-shadow: 0 1px 4px #0006;
             transform: translate(-50%, -50%);
-            background: transparent;
-        }
 
-        &:hover {
-            transform: translate(-50%, -50%) scale(1.2);
-            cursor: grab; // 鼠标悬停时显示手掌形状
-        }
-
-        &:active {
-            cursor: grabbing; // 鼠标按下时显示拳头形状
-            transform: translate(-50%, -50%) scale(1);
+            @media (prefers-reduced-motion: no-preference) {
+                transition: transform 120ms ease;
+            }
         }
     }
 
-    // 透明的点击区域
-    .click-area {
+    input:disabled + .rail .played::after {
+        display: none;
+    }
+
+    &.dragging .played::after,
+    input:focus-visible + .rail .played::after {
+        transform: translate(-50%, -50%) scale(1.4);
+    }
+
+    .time-tip {
         position: absolute;
-        top: -10px;
-        left: 0;
-        width: 100%;
-        height: 26px;
-        background: transparent;
-        z-index: 0; // 确保点击区域在滑块和进度条下方
+        bottom: 100%;
+        left: clamp(4em, var(--anchor), 100% - 4em);
+        transform: translateX(-50%);
+        pointer-events: none;
+        padding: 5px 9px;
+        border-radius: var(--player-radius);
+        font:
+            500 12px/1.4 "JBMonoWOFF2",
+            monospace;
+        white-space: nowrap;
+        color: white;
+        background: var(--player-surface);
+        box-shadow: 0 2px 8px #0003;
     }
 }
 </style>

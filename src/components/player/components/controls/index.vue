@@ -3,448 +3,391 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频控制器
+ * Description : 响应式播放控制栏, 管理合集切集、面板开关与自动收起时的焦点
 -->
 
 <template>
-    <!-- 视频控制器 -->
-    <div class="controls">
-        <!-- 视频进度条 -->
-        <ProgressBar class="row1" :play-progress="localPlayerState.playProgress" @seek="seekVideo" @is-dragging="handleIsDragging" />
-
-        <!-- 第二行 -->
-        <div class="row2">
-            <!-- 第二行左侧 -->
-            <div class="left-controls">
-                <!-- 播放暂停按钮 -->
-                <button type="button" class="controls-btn play-pause" @click="handleButtonClick(togglePlayPause)">
-                    <j-icon :name="IconNamePlayPause" custom-class="iconfont" />
-                </button>
-
-                <!-- 时间显示 -->
-                <div class="timeDisplay">{{ formattedTimeDisplay }}</div>
-            </div>
-
-            <!-- 第二行右侧 -->
-            <div class="right-controls">
-                <div class="volume-wrapper" @mouseenter="onVolumeEnter" @mouseleave="hideVolumeBar">
-                    <!-- 静音按钮 -->
-                    <button type="button" class="controls-btn volume-mute" @click="handleButtonClick(toggleMute)">
-                        <j-icon :name="IconNameMute" custom-class="iconfont" />
-                    </button>
-
-                    <!-- 音量控制 -->
-                    <VolumeBar class="volume-bar" :class="{ visible: isVolumeBarVisible }" :volume="localVolume" @update-volume="seekVolume" />
-                </div>
-
-                <!-- 目录显示切换 -->
-                <button v-if="localPlayerState.hasToc" type="button" class="controls-btn toc" @click="handleButtonClick(toggleIsShowToc)">
-                    <j-icon :name="IconKeys.Toc" custom-class="iconfont" />
-                </button>
-
-                <!-- 画中画 -->
-                <button type="button" class="controls-btn pip" @click="handleButtonClick(togglePIP)">
-                    <j-icon :name="IconKeys.PictureInPicture" custom-class="iconfont" />
-                </button>
-
-                <!-- 网页全屏 -->
-                <button type="button" class="controls-btn web-fullscreen" @click="handleButtonClick(toggleWebFullscreen)">
-                    <j-icon :name="IconKeys.WebFullscreen" custom-class="iconfont" />
-                </button>
-
-                <!-- 全屏 -->
-                <button type="button" class="controls-btn fullscreen" @click="handleButtonClick(toggleFullscreen)">
-                    <j-icon :name="fullscreenIconName" custom-class="iconfont" />
-                </button>
-
-                <!-- 设置 播放速度 清晰度 字幕 -->
-                <div ref="settingWrapperRef" class="setting-wrapper" @mouseenter="onSettingEnter" @mouseleave="hideSetting">
-                    <button type="button" class="controls-btn" @click="onSettingToggle">
-                        <j-icon :name="IconKeys.Setting" custom-class="iconfont" />
-                    </button>
-
-                    <VideoSetting
-                        class="settings"
-                        :class="{ visible: isShowVideoSetting }"
-                        :subtitles="localPlayerState.subtitles"
-                        :play-level="localPlayerState.playLevel"
-                        :playback-rate="localPlayerState.playbackRate"
-                        :is-loop="localPlayerState.isLoop"
-                        @selected-subtitles-language="handleSelectedSubtitleLanguage"
-                        @get-is-loop="handelIsLoop"
-                        @get-play-level="handelPlayLevel"
-                        @get-playback-rate="handelPlaybackRate"
-                    />
-                </div>
-            </div>
+    <div ref="controls" class="controls" role="group" aria-label="播放控制" @keydown.esc="closeOnEscape">
+        <ProgressBar :play-progress="state.playProgress" @seek="seekVideo" @is-dragging="manager.setIsDragging($event)" />
+        <div class="toolbar" :class="{ 'has-episodes': navigation }">
+            <button v-if="navigation" type="button" aria-label="上一集" title="上一集" :disabled="!navigation.previous" @click="emit('change-episode', -1)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 5h2.4v14H5zm14 0L8 12l11 7z" />
+                </svg>
+            </button>
+            <button type="button" class="play-pause" :aria-label="playLabel" :title="playLabel + ' (空格)'" @click="manager.togglePlayPause()">
+                <JIcon :name="playing ? IconKeys.Pause : IconKeys.Play" />
+            </button>
+            <button v-if="navigation" type="button" aria-label="下一集" title="下一集" :disabled="!navigation.next" @click="emit('change-episode', 1)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 5h-2.4v14H19zM5 5l11 7-11 7z" />
+                </svg>
+            </button>
+            <button type="button" class="mute" :aria-label="muteLabel" :title="muteLabel + ' (M)'" @click="manager.toggleMute()">
+                <JIcon :name="state.volume.muted ? IconKeys.Mute : IconKeys.Unmute" />
+            </button>
+            <VolumeBar class="volume" :volume="state.volume.volume" @update-volume="manager.setVolume($event)" @is-dragging="volumeDragging = $event" />
+            <span class="time-display" :class="{ long: state.playProgress.duration >= 3600 }">
+                {{ formatTime(state.playProgress.currentTime) }}<span class="duration"> / {{ formatTime(state.playProgress.duration) }}</span>
+            </span>
+            <button
+                v-if="state.hasToc"
+                ref="tocButton"
+                type="button"
+                aria-label="视频目录"
+                title="视频目录"
+                :aria-expanded="state.isShowToc"
+                @click="toggleToc"
+            >
+                <JIcon :name="IconKeys.Toc" />
+            </button>
+            <button
+                v-if="hasSubtitles"
+                type="button"
+                class="captions"
+                :class="{ enabled: captionsEnabled }"
+                aria-label="字幕设置"
+                :aria-expanded="panel === 'subtitles'"
+                :title="captionsEnabled ? '字幕已开启，点击调整' : '字幕设置'"
+                @click="togglePanel('subtitles', $event)"
+            >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <rect x="1.75" y="4.5" width="20.5" height="15" rx="3" />
+                    <path d="M10.2 10a2.6 3.1 0 1 0 0 4m8-4a2.6 3.1 0 1 0 0 4" />
+                </svg>
+            </button>
+            <button
+                type="button"
+                class="settings"
+                aria-label="播放设置"
+                :aria-expanded="panel === 'playback'"
+                title="播放速度、清晰度与播放模式"
+                @click="togglePanel('playback', $event)"
+            >
+                <span class="rate" v-if="state.playbackRate !== 1">{{ state.playbackRate }}×</span>
+                <JIcon :name="IconKeys.Setting" />
+            </button>
+            <button
+                v-if="canPip"
+                type="button"
+                class="pip"
+                aria-label="画中画"
+                :aria-pressed="state.isPictureInPicture"
+                title="画中画 (P)"
+                @click="manager.togglePictureInPicture()"
+            >
+                <JIcon :name="IconKeys.PictureInPicture" />
+            </button>
+            <button
+                type="button"
+                class="web-fullscreen"
+                aria-label="网页全屏"
+                :aria-pressed="state.isWebFullScreen"
+                title="网页全屏 (W)"
+                @click="manager.toggleWebFullScreen()"
+            >
+                <JIcon :name="IconKeys.WebFullscreen" />
+            </button>
+            <button type="button" class="fullscreen" :aria-label="fullscreenLabel" :title="fullscreenLabel + ' (F)'" @click="toggleFullscreen">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                    <path v-if="state.isFullScreen || state.isWebFullScreen" d="M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3" />
+                    <path v-else d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5" />
+                </svg>
+            </button>
         </div>
+
+        <VideoSetting
+            v-if="panel"
+            :key="panel"
+            :panel="panel"
+            v-model:scale="scale"
+            v-model:position="position"
+            v-model:auto-next="autoNext"
+            :has-episodes="!!navigation"
+            :subtitles="state.subtitles"
+            :play-level="state.playLevel"
+            :playback-rate="state.playbackRate"
+            :is-loop="state.isLoop"
+            @close="closePanel"
+            @selected-subtitles-language="manager.setSelectedSubtitlesLanguage($event)"
+            @get-is-loop="(loop) => loop !== state.isLoop && manager.toggleLoop()"
+            @get-play-level="manager.setSelectedPlayLevel($event)"
+            @get-playback-rate="manager.setPlaybackRate($event)"
+        />
     </div>
 </template>
 
 <script setup lang="ts">
-import { useMagicKeys, onClickOutside } from "@vueuse/core"
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue"
+import { computed, nextTick, useTemplateRef, watch } from "vue"
 
-import { IconKeys } from "@/components/common/icons"
-import JIcon from "@/components/common/icons"
-import { useDelayedToggle } from "@/components/hooks/useDelayedToggle"
-import { createPlayerCommands, PlayerCommandsKey } from "@/components/player/command"
-import ProgressBar from "@/components/player/components/progress-bar"
-import VideoSetting from "@/components/player/components/setting"
-import VolumeBar from "@/components/player/components/volume-bar"
-import { PlayerStateManager } from "@/components/player/state"
-import { type LanguageKey, PlaybackRate, type PlayerState, PlayLevelLabel, PlayStatus } from "@/components/player/types"
+import JIcon, { IconKeys } from "@/components/common/icons"
 import { formatDurationTime } from "@/utils/dateTime"
+
+import type { PlayerStateManager } from "../../state"
+import { PlayStatus } from "../../types"
+import ProgressBar from "../progress-bar"
+import VideoSetting from "../setting"
+import VolumeBar from "../volume-bar"
 
 defineOptions({ name: "VideoControls" })
 
-const { playerState } = defineProps<{
-    playerState: PlayerState
+type Panel = "playback" | "subtitles"
+const { manager, canPip, navigation } = defineProps<{
+    manager: PlayerStateManager
+    canPip: boolean
+    navigation?: { previous: boolean; next: boolean }
 }>()
+const emit = defineEmits<{ "change-episode": [direction: -1 | 1] }>()
+const autoNext = defineModel<boolean>("autoNext", { required: true })
+const panel = defineModel<Panel | null>("panel", { required: true })
+const scale = defineModel<number>("scale", { required: true })
+const position = defineModel<"top" | "bottom">("position", { required: true })
+const volumeDragging = defineModel<boolean>("volumeDragging", { required: true })
 
-const emit = defineEmits<{
-    (e: "update-status", status: PlayerState): void
-}>()
-
-// 将 playerState 包裹为本地响应式对象
-const localPlayerState = reactive<PlayerState>(playerState)
-
-const localManager = new PlayerStateManager(localPlayerState)
-
-const IconNamePlayPause = ref(IconKeys.Pause)
-const IconNameMute = ref(IconKeys.Unmute)
-
-const localVolume = ref(localPlayerState.volume.volume)
+// 复用父组件与付费目录共享的响应式状态, 无需对每次 timeupdate 进行深度监听和回传.
+const state = manager.getState()
+const controls = useTemplateRef("controls")
+const tocButton = useTemplateRef("tocButton")
+const playing = computed(() => state.playStatus === PlayStatus.PLAYING || state.playStatus === PlayStatus.BUFFERING)
+const playLabel = computed(() => (playing.value ? "暂停" : state.playStatus === PlayStatus.ENDED ? "重新播放" : "播放"))
+const muteLabel = computed(() => (state.volume.muted ? "取消静音" : "静音"))
+const fullscreenLabel = computed(() => (state.isFullScreen || state.isWebFullScreen ? "退出全屏" : "全屏"))
+const hasSubtitles = computed(() => Object.values(state.subtitles.availableSubtitles ?? {}).some((item) => item?.src))
+const captionsEnabled = computed(() => !!state.subtitles.selectedSubtitlesLanguage && state.subtitles.selectedSubtitlesLanguage !== "disabled")
+const formatTime = (value: number) => formatDurationTime(Number.isFinite(value) && value >= 0 ? value : 0)
 
 const seekVideo = (currentTime: number) => {
-    localManager.setUserInput(true)
-    localManager.setCurrentTime(currentTime)
+    manager.setUserInput(true)
+    manager.setCurrentTime(currentTime)
 }
 
-// 是否正在拖拽进度条
-const handleIsDragging = (isDragging: boolean) => localManager.setIsDragging(isDragging)
-
-// 注册快捷键: useMagicKeys() 之后可通过 keys 获取键盘按键状态
-const keys = useMagicKeys()
-
-let registeredWatchers: (() => void)[] = []
-
-const unRegisterHotKeys = () => {
-    registeredWatchers.forEach((stop) => stop())
-    registeredWatchers = []
+const toggleFullscreen = () => {
+    if (state.isWebFullScreen) manager.toggleWebFullScreen()
+    else manager.toggleFullScreen()
 }
 
-const playerCommands = createPlayerCommands(localManager)
-
-const registerHotKeys = () => {
-    // 注册前先注销之前的快捷键监听
-    unRegisterHotKeys()
-
-    Object.values(PlayerCommandsKey).forEach((item) => {
-        const hotKey = playerCommands[item].hotKey
-        if (hotKey) {
-            let intervalId: number | null = null // 用于存储长按的定时器 id
-
-            // bug01(260916-03): 必须捕获 watch 返回的停止函数再入列. 此前写的是裸标识符 stop,
-            // 在浏览器里解析到全局 window.stop, 卸载注销时 forEach((stop) => stop()) 等价于连调
-            // window.stop() (10 个快捷键 × 每个播放器实例), 会中止页面全部在途资源加载 —— 离开
-            // 文章详情页时首页轮播图等在途请求被 ERR_ABORTED 取消且不会重试, 表现为破图.
-            const stopWatch = watch(keys[hotKey]!, (v) => {
-                // v 为 true 时表示按下了快捷键, 为 false 时释放了快捷键
-                // 只有当快捷键功能开启时才响应
-                if (v && localPlayerState.isShortcutKey) {
-                    // 执行普通按键逻辑
-                    if (playerCommands[item].action) playerCommands[item].action()
-
-                    if (playerCommands[item].longPressAction) {
-                        // 开始检测长按
-                        intervalId = window.setInterval(() => {
-                            if (playerCommands[item].longPressAction) playerCommands[item].longPressAction()
-                        }, 200) // 200ms 作为长按的阈值
-                    }
-                } else {
-                    // 清除长按定时器
-                    if (intervalId) {
-                        clearInterval(intervalId)
-                        intervalId = null
-                    }
-                }
-            })
-
-            registeredWatchers.push(stopWatch)
-        }
-    })
+let trigger: HTMLButtonElement | null = null
+const toggleToc = () => {
+    panel.value = null
+    manager.toggleIsShowToc()
 }
 
-const togglePlayPause = () => localManager.togglePlayPause()
-
-const toggleMute = () => {
-    localManager.toggleMute()
-}
-
-const seekVolume = (volume: number) => {
-    localManager.setVolume(volume)
-    localVolume.value = volume
-}
-
-// 音量条: 悬停显示, 移出后短延时隐藏(不做定时自动关闭, 避免交互中突然消失)
-const { isVisible: isVolumeBarVisible, show: showVolumeBar, hide: hideVolumeBar, destroy: volumeDestroy } = useDelayedToggle(150)
-// 设置菜单: 点击/悬停显示, 移出或点击外部关闭(不做定时自动关闭, 避免查看时突然消失)
-const settingWrapperRef = ref<HTMLElement | null>(null)
-const { isVisible: isShowVideoSetting, show: showSetting, hide: hideSetting, toggle: toggleSetting, destroy: settingDestroy } = useDelayedToggle(150)
-
-// 点击设置菜单外部时关闭, 覆盖触控端(无 mouseleave)的关闭场景
-onClickOutside(settingWrapperRef, () => {
-    if (isShowVideoSetting.value) hideSetting()
-})
-
-// 互斥显示: 悬停音量条时立即隐藏设置面板, 避免两个悬浮面板重叠
-const onVolumeEnter = () => {
-    hideSetting()
-    showVolumeBar()
-}
-
-// 互斥显示: 悬停设置面板时立即隐藏音量条
-const onSettingEnter = () => {
-    hideVolumeBar()
-    showSetting()
-}
-
-// 点击设置按钮切换时同样隐藏音量条, 保证同一时刻只显示一个面板
-const onSettingToggle = () => {
-    hideVolumeBar()
-    toggleSetting()
-}
-
-const formattedTimeDisplay = computed(() => {
-    const currentFormatted = formatDurationTime(localPlayerState.playProgress.currentTime)
-    const durationFormatted = formatDurationTime(localPlayerState.playProgress.duration)
-    return `${currentFormatted}/${durationFormatted}`
-})
-
-/**
- * fullscreenIconName 根据播放器原生全屏状态返回控制栏图标。
- * 这里只处理播放器全屏按钮, 不影响网页全屏按钮的既有显示逻辑。
- */
-const fullscreenIconName = computed(() => {
-    return localPlayerState.isFullScreen ? IconKeys.FullscreenExit : IconKeys.Fullscreen
-})
-
-// 处理选择字幕语言
-const handleSelectedSubtitleLanguage = (language: LanguageKey) => {
-    localManager.setSelectedSubtitlesLanguage(language)
-}
-
-// 处理播放清晰度
-const handelPlayLevel = (level: PlayLevelLabel) => localManager.setSelectedPlayLevel(level)
-
-const handelPlaybackRate = (playbackRate: PlaybackRate) => localManager.setPlaybackRate(playbackRate)
-
-const handelIsLoop = () => localManager.toggleLoop()
-
-// 切换目录显示
-const toggleIsShowToc = () => localManager.toggleIsShowToc()
-
-// 切换画中画
-const togglePIP = () => localManager.togglePictureInPicture()
-
-const toggleWebFullscreen = () => localManager.toggleWebFullScreen()
-
-const toggleFullscreen = () => localManager.toggleFullScreen()
-
-// 处理按钮点击事件, 点击完成后失去焦点, 防止键盘事件冲突 (主要是快捷键)
-const handleButtonClick = (action: () => void) => {
-    action()
-    const activeElement = document.activeElement as HTMLElement | null
-    activeElement?.blur()
-}
-
-// 监控是否静音, 切换静音图标
 watch(
-    () => localPlayerState.volume.muted,
-    (muted) => {
-        if (muted) {
-            IconNameMute.value = IconKeys.Mute
-            localVolume.value = 0
-        } else {
-            IconNameMute.value = IconKeys.Unmute
-            localVolume.value = localPlayerState.volume.volume
+    () => state.isShowToc,
+    (open) => {
+        // 目录卸载前归还焦点. 点击播放器外部时不要抢回来.
+        if (!open && controls.value?.closest(".video-container")?.querySelector(".video-toc")?.contains(document.activeElement)) {
+            tocButton.value?.focus({ preventScroll: true })
         }
     },
+    { flush: "sync" },
 )
 
-// 监控播放状态, 切换播放暂停图标
-watch(
-    () => localPlayerState.playStatus,
-    (playStatus) => {
-        if (playStatus === PlayStatus.PLAYING) {
-            // 播放中显示暂停图标
-            IconNamePlayPause.value = IconKeys.Pause
-        } else {
-            // 暂停时显示播放图标
-            IconNamePlayPause.value = IconKeys.Play
-        }
-    },
-    { immediate: true },
-)
+const togglePanel = async (name: Panel, event: MouseEvent) => {
+    if (state.isShowToc) manager.setIsShowToc(false)
+    trigger = event.currentTarget as HTMLButtonElement
+    panel.value = panel.value === name ? null : name
+    // 键盘打开时将焦点送入设置面板, 鼠标和触摸保持原来的视口位置.
+    if (event.detail === 0) {
+        await nextTick()
+        controls.value?.querySelector<HTMLButtonElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true })
+    }
+}
 
-// 监控播放器状态, 有变化就 emit
-watch(
-    () => localPlayerState,
-    (newVal) => {
-        emit("update-status", newVal)
-    },
-    { deep: true },
-)
+const closePanel = () => {
+    panel.value = null
+    trigger?.focus({ preventScroll: true })
+}
 
-onMounted(() => {
-    registerHotKeys()
+// 键盘操作过程中面板超时收起, 焦点回到原按钮. 指针操作和焦点已移出时不抢焦点.
+watch(panel, (current) => {
+    if (!current && controls.value?.querySelector(".video-settings :focus-visible")) trigger?.focus({ preventScroll: true })
 })
 
-onUnmounted(() => {
-    unRegisterHotKeys()
-    volumeDestroy()
-    settingDestroy()
+const closeOnEscape = (event: KeyboardEvent) => {
+    if (!panel.value) return
+    event.stopPropagation()
+    event.preventDefault()
+    closePanel()
+}
+
+watch(hasSubtitles, (available) => {
+    if (!available && panel.value === "subtitles") panel.value = null
 })
 </script>
 
-<style lang="scss">
+<style scoped lang="scss">
 .controls {
-    width: 100%;
-    height: 60px;
-    background-color: rgba(0, 0, 0, 0.1);
+    position: relative;
+    box-sizing: border-box;
+    padding: 0 var(--player-gutter);
+    color: #fff;
+    font:
+        500 14px/1 system-ui,
+        sans-serif;
+    user-select: none;
+}
 
+.toolbar {
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-
-    .row2 {
-        display: flex;
-        justify-content: space-between;
+    align-items: center;
+    height: 42px;
+    margin: 0 -9px;
+    gap: 2px;
+    button {
+        position: relative;
+        display: inline-flex;
+        justify-content: center;
         align-items: center;
-        padding-top: 10px;
-        margin: 0 16px;
-
-        .iconfont {
-            font-size: 20px;
-            fill: #ffffffe6;
-            transition: fill 0.3s ease;
+        flex: none;
+        box-sizing: border-box;
+        min-width: 40px;
+        height: 40px;
+        margin: 0;
+        padding: 0 9px;
+        border: none;
+        border-radius: var(--player-radius);
+        background: transparent;
+        color: #fff;
+        fill: currentColor;
+        font-size: 19px;
+        cursor: pointer;
+        transition: background-color 0.15s;
+        touch-action: manipulation;
+        &:disabled {
+            opacity: 0.4;
+            cursor: default;
         }
-
-        .iconfont:hover {
-            fill: #ffffffff;
+        &:enabled:hover,
+        &[aria-expanded="true"] {
+            background-color: var(--player-highlight);
         }
-
-        .left-controls {
-            display: flex;
-            align-items: center;
-
-            .timeDisplay {
-                font-family: "JBMonoWOFF2", monospace;
-                white-space: nowrap;
-                margin: 0 10px;
-            }
+        &:enabled:active {
+            background-color: #ffffff38;
         }
+        &:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: -2px;
+        }
+        &[aria-expanded="true"],
+        &[aria-pressed="true"],
+        &.enabled {
+            color: var(--player-accent);
+        }
+        svg {
+            width: 22px;
+            height: 22px;
+        }
+    }
 
-        .right-controls {
-            display: flex;
-            align-items: center;
+    .rate {
+        font:
+            600 13px/1 system-ui,
+            sans-serif;
+        margin-right: 7px;
+    }
 
-            .volume-wrapper {
-                position: relative;
-                display: inline-flex;
-                align-items: center;
+    .volume {
+        width: 72px;
+        margin: 0 8px 0 1px;
+    }
 
-                .volume-bar {
-                    position: absolute;
-                    bottom: 40px;
-                    left: 50%;
-                    transform: translateX(-50%);
-                    margin-bottom: 8px;
-                    // 用 visibility 代替 display, 保持毛玻璃层合成, 避免悬停时先透明后模糊
-                    visibility: hidden;
-                    z-index: 10;
-
-                    &.visible {
-                        visibility: visible;
-                    }
-                }
-            }
-
-            // 手机端隐藏音量调节
-            @include respond-to("phone") {
-                .volume-wrapper {
-                    display: none;
-                }
-            }
-
-            .setting-wrapper {
-                position: relative;
-                display: inline-flex;
-                align-items: center;
-
-                .settings {
-                    position: absolute;
-                    bottom: 40px;
-                    right: 0%;
-                    margin-bottom: 8px;
-                    // 用 visibility 代替 display, 保持毛玻璃层合成, 避免悬停时先透明后模糊
-                    visibility: hidden;
-                    z-index: 10;
-
-                    &.visible {
-                        visibility: visible;
-                    }
-                }
-            }
+    .time-display {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        font:
+            500 13px/1.4 "JBMonoWOFF2",
+            ui-monospace,
+            monospace;
+        font-variant-numeric: tabular-nums;
+        margin: 0 6px;
+        letter-spacing: -0.025em;
+        text-shadow: 0 1px 3px #0009;
+        .duration {
+            color: #ffffffbf;
         }
     }
 }
 
-.controls-btn {
-    background: transparent;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    margin: 0 2px;
-    transition:
-        transform 0.2s ease,
-        background-color 0.2s ease;
-
-    &:hover {
-        transform: scale(1.2);
-        background-color: #ffffff1a;
+@container (width < 740px) {
+    .toolbar.has-episodes .rate {
+        display: none;
     }
-
-    &:active {
-        transform: scale(1.1);
-        background-color: #ffffff33;
+    .toolbar.has-episodes .volume {
+        width: 56px;
     }
 }
 
-// 取消播放暂停按钮的默认内外边距, 和进度条对齐
-.play-pause {
-    margin: 0;
-    padding: 0;
+@container (width < 660px) {
+    .toolbar {
+        .volume,
+        .web-fullscreen,
+        .rate {
+            display: none;
+        }
+    }
 }
 
-@include respond-to("pad") {
-    // pad 端隐藏如下按钮
-    .pip,
-    .web-fullscreen {
+// 小平板同时显示切集按钮和画中画时, 小时级视频只保留当前时间.
+@container (width < 550px) {
+    .toolbar.has-episodes .long .duration {
         display: none;
     }
 }
 
-@include respond-to("phone") {
-    // 手机端隐藏如下按钮
-    .pip,
-    .web-fullscreen {
+@container (width < 500px) {
+    .toolbar {
+        gap: 0;
+        height: 40px;
+        .pip {
+            display: none;
+        }
+        .time-display {
+            font-size: 12px;
+            margin: 0 3px;
+        }
+        &.has-episodes button {
+            min-width: clamp(28px, 9cqw, 40px);
+            padding: 0 3px;
+        }
+    }
+}
+
+@container (width < 410px) {
+    .toolbar.has-episodes .duration {
         display: none;
     }
+}
 
-    .timeDisplay {
-        font-size: 13px;
+@container (width < 380px) {
+    .toolbar .long .duration {
+        display: none;
+    }
+}
+
+@container (width < 350px) {
+    .toolbar .mute {
+        display: none;
+    }
+}
+
+@container (width < 340px) {
+    .toolbar .duration {
+        display: none;
+    }
+}
+
+@container (width < 290px) {
+    .toolbar.has-episodes button {
+        min-width: clamp(24px, 10cqw, 27px);
+        padding-inline: 1px;
+        font-size: 17px;
+        svg {
+            width: 19px;
+            height: 19px;
+        }
     }
 }
 </style>

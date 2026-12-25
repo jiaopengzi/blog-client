@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频组件工具方法
+ * Description : 播放器默认状态与按请求管理的字幕资源
  */
 
 import { ResponseCode } from "@/api/response"
@@ -24,7 +24,7 @@ export const createDefaultPlayerState = (): PlayerState => ({
     src: "",
     poster: "",
     playStatus: PlayStatus.STOPPED,
-    playProgress: { currentTime: 0, duration: 2004, isDragging: false },
+    playProgress: { currentTime: 0, duration: 0, isDragging: false },
     isWebFullScreen: false,
     isFullScreen: false,
     playLevel: {
@@ -78,9 +78,13 @@ export const createDefaultPlayerState = (): PlayerState => ({
  * 根据视频的哈希 ID 创建字幕对象
  *
  * @param {string} videoHashId - 视频的哈希 ID
- * @returns {Subtitles} - 返回字幕对象
+ * @param playerState - 持有本次新建的 Blob URL, 供切换或卸载时释放.
+ * @returns 请求失败或无字幕时返回空对象, 成功时默认关闭字幕.
  */
-export const createSubtitlesByVideoHashId = async (videoHashId: string | null | undefined | "", playerState: PlayerState): Promise<Subtitles> => {
+export const createSubtitlesByVideoHashId = async (
+    videoHashId: string | null | undefined | "",
+    playerState: Pick<PlayerState, "localVideoSubtitlesURLs">,
+): Promise<Subtitles> => {
     // 如果没有指定哈希 ID, 则返回空字幕对象
     if (!videoHashId) return {}
 

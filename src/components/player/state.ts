@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 视频组件状态管理
+ * Description : 视频组件状态管理, 支持缓冲暂停与异步字幕切换
  */
 
 import { reactive } from "vue"
@@ -22,6 +22,10 @@ import type {
 } from "./types"
 import { PlayStatus } from "./types"
 import { createDefaultPlayerState, createSubtitlesByVideoHashId } from "./utils"
+
+// 播放器和媒体编辑弹窗使用不同 manager, 但持有同一响应式 state.
+// 以 state 识别最后一次请求, 防止快速切集或刷新同语言字幕时被旧响应覆盖.
+const subtitleRequests = new WeakMap<PlayerState, symbol>()
 
 /**
  * @description: 播放器状态管理类
@@ -189,7 +193,7 @@ export class PlayerStateManager {
      * 切换播放和暂停状态
      */
     togglePlayPause(): void {
-        if (this.isPlaying) {
+        if (this.isPlaying || this.isBuffering) {
             this.pause()
         } else {
             this.play()
@@ -374,9 +378,19 @@ export class PlayerStateManager {
      * 否则, 调用 createSubtitlesByVideoHashId 方法根据视频哈希 ID 获取字幕信息, 并更新播放器状态中的字幕
      */
     setSubtitlesByVideoHashIdAuto(): void {
-        if (!this.state.videoID) return
-        // 根据视频 hash ID 和字幕语言列表创建字幕对象
-        createSubtitlesByVideoHashId(this.state.videoID, this.state).then((subtitles) => {
+        const state = this.state
+        const id = state.videoID
+        if (!id) return
+        const request = Symbol("subtitle-request")
+        subtitleRequests.set(state, request)
+        const urls: string[] = []
+        createSubtitlesByVideoHashId(id, { localVideoSubtitlesURLs: urls }).then((subtitles) => {
+            if (subtitleRequests.get(state) !== request || state.videoID !== id) {
+                urls.forEach((url) => URL.revokeObjectURL(url))
+                return
+            }
+            this.clearLocalVideoSubtitlesURLs()
+            state.localVideoSubtitlesURLs.push(...urls)
             this.setSubtitles(subtitles)
         })
     }
@@ -492,6 +506,7 @@ export class PlayerStateManager {
      * 该方法在播放器销毁或不再需要本地字幕时应被调用, 以释放资源
      */
     clearLocalVideoSubtitlesURLs(): void {
+        subtitleRequests.delete(this.state)
         if (this.state.localVideoSubtitlesURLs && this.state.localVideoSubtitlesURLs.length > 0) {
             this.state.localVideoSubtitlesURLs.forEach((url) => URL.revokeObjectURL(url))
             this.state.localVideoSubtitlesURLs.length = 0
