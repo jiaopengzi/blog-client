@@ -3,11 +3,11 @@
 # Author      : jiaopengzi
 # Blog        : https://jiaopengzi.com
 # Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
-# Description : 根据已提交的 CHANGELOG.md 为当前提交创建并推送 Git 标签.
+# Description : 仅以已提交的 CHANGELOG.md 确定版本, 为当前提交创建并推送注释标签.
 
-# 用法: git savetag [--dry-run]. 请先自行提交发布资料.
+# 用法: git savetag [--dry-run]. 请先提交 CHANGELOG.md.
 # 配置: git config --local alias.savetag '!bash ./.gitalias/savetag.sh'.
-# 从当前提交读取版本, 只创建并推送该版本的注释标签.
+# public/VERSION 由 Nuxt 根据已有标签生成, 打标前可能仍为上一版或尚未生成.
 
 set -euo pipefail
 
@@ -70,11 +70,6 @@ SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[
 [[ "$VERSION" =~ $SEMVER_RE ]] ||
     fail "版本号 '$VERSION' 不符合要求, 请使用以小写 v 开头的 SemVer (例如 v1.2.3)."
 
-# Nuxt 构建会重写工作区的 public/VERSION, 发布只核验目标提交中的值.
-COMMITTED_VERSION=$(git show "$HEAD_COMMIT:public/VERSION" 2>/dev/null) ||
-    fail '请先将 public/VERSION 纳入发布提交.'
-[[ "$COMMITTED_VERSION" == "$VERSION" ]] ||
-    fail "请先把 public/VERSION 更新为 $VERSION 并提交."
 TAG_REF="refs/tags/$VERSION"
 if git show-ref --verify --quiet "$TAG_REF"; then
     fail "本地标签已存在: $VERSION."
