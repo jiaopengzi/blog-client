@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 评论列表的 hooks
+ * Description : 评论列表及同一页的提及候选项
  */
 
 import type { Completion } from "@codemirror/autocomplete"
@@ -40,33 +40,32 @@ const updateMentions = (comments: CommentRes[]): Completion[] => {
     return mentions
 }
 
+/** 按文章和分页快照更新评论与提及候选项, 旧请求不影响当前页面. */
 export function useCommentList(req: Reactive<ViewCommentRequest>) {
     const isShowLoading = ref<boolean>(false)
 
     const pagination = reactive<Pagination<CommentRes>>(getEmptyPagination<CommentRes>())
 
     const mentions = ref<Completion[]>([])
-    async function getPaginate(): Promise<Pagination<CommentRes>> {
+    async function getPaginate(snapshot: ViewCommentRequest, isCurrent: () => boolean): Promise<Pagination<CommentRes>> {
         // bugfix 260918-02: 文章 ID 未就绪时不发评论分页请求
         // (自定义页水合期 statusStore.postId 晚于组件挂载赋值, 空值请求被后端 required 拒绝);
         // ID 就绪后 postId watch 会重新触发本函数正常拉取
-        if (!isValidPostId(req.post_id)) {
+        if (!isValidPostId(snapshot.post_id)) {
+            isShowLoading.value = false
             mentions.value = updateMentions([])
             return getEmptyPagination<CommentRes>()
         }
 
         isShowLoading.value = true
-        const res = await viewByPostIDAPI(req)
-        if (res.data.code === ResponseCode.CommentViewSuccess) {
-            isShowLoading.value = false
-            mentions.value = updateMentions(res.data.data.records)
-            return res.data.data
+        try {
+            const res = await viewByPostIDAPI(snapshot)
+            const page = res.data.code === ResponseCode.CommentViewSuccess ? res.data.data : getEmptyPagination<CommentRes>()
+            if (isCurrent()) mentions.value = updateMentions(page.records)
+            return page
+        } finally {
+            if (isCurrent()) isShowLoading.value = false
         }
-
-        isShowLoading.value = false
-
-        mentions.value = updateMentions([])
-        return getEmptyPagination<CommentRes>()
     }
 
     // 分页 hooks

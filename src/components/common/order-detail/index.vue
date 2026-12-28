@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 订单详情
+ * Description : 订单详情与在途退款防重
 -->
 
 <template>
@@ -39,14 +39,26 @@
             <!-- 产品 优惠券 都不会变 -->
             <ProductList class="product-list" :items="dataAc.items" />
             <CouponList class="coupon-list" v-if="dataAc.coupon_items" :total-amount="dataAc.total_amount" :items="dataAc.coupon_items" />
-            <RefundList class="refund-list" v-if="refundList.length" :total-paid-amount="dataAc.payment.total_amount" :items="refundList" />
+            <RefundList
+                class="refund-list"
+                v-if="refundList.length"
+                :total-paid-amount="dataAc.payment?.total_amount ?? 0"
+                :items="refundList"
+                :expected-count="expectedCount"
+            />
+            <div v-if="isAdmin && (summary.pending || !detailReady) && !isLoading">
+                <span v-if="!refundList.length && summary.pending">退款状态待确认，请稍后刷新，勿重复提交。</span>
+                <el-button link type="primary" @click="loadOrderDetail">刷新订单</el-button>
+            </div>
             <OrderRefund
-                v-if="availableRefundAmount > 0 && isAdmin"
+                v-if="availableRefundAmount > 0 && isAdmin && !isLoading && detailReady"
+                :key="dataAc.id"
                 class="order-refund"
                 :order-id="dataAc.id"
                 :available-refund-amount="availableRefundAmount"
-                @refund-submit-success="handleRefundSubmit"
+                @refund-submitted="handleRefundSubmit"
             />
+            <el-button v-if="isAdmin && !isLoading && (!detailReady || summary.pending)" @click="loadOrderDetail">刷新订单</el-button>
             <!-- 取消订单 -->
             <div class="order-operation" v-if="dataAc.status === OrderStatus.PendingPay">
                 <el-button type="primary" :loading="isOrderReCheckoutLoading" @click="handleReCheckout">重新支付</el-button>
@@ -83,6 +95,7 @@ import OrderRefund from "../order-refund"
 import OrderRemark from "../order-remark"
 import ProductList from "../product-list"
 import RefundList from "../refund-list"
+import { summarizeRefunds } from "../refund-list/summary"
 import UserItem from "../user-item"
 
 defineOptions({ name: "OrderDetail" })
@@ -106,6 +119,8 @@ const dataAc = ref<OrderGetByIDRes>(data) // 实际数据
 
 const refundList = ref<RefundRes[]>(data.refund || [])
 const isLoading = ref(false)
+const detailReady = ref(false)
+let requestId = 0
 
 const syncOrderData = (nextData: OrderGetByIDRes) => {
     dataAc.value = nextData
@@ -113,7 +128,12 @@ const syncOrderData = (nextData: OrderGetByIDRes) => {
 }
 
 const loadOrderDetail = async () => {
-    if (!dataAc.value.id) return
+    const id = ++requestId
+    detailReady.value = false
+    if (!dataAc.value.id) {
+        isLoading.value = false
+        return
+    }
 
     isLoading.value = true
     try {
@@ -122,15 +142,19 @@ const loadOrderDetail = async () => {
         }
 
         const res = isAdmin ? await getByIDAdminAPI(req) : await getByIDAPI(req)
-        if (res.data.code === ResponseCode.OrderGetByIDSuccess) {
+        if (id !== requestId) return
+        if (res.data.code === ResponseCode.OrderGetByIDSuccess && res.data.data.id === req.id) {
             syncOrderData(res.data.data)
+            detailReady.value = true
             return
         }
 
         const msg = handleResErr(res)
         MessageUtil.error(msg)
+    } catch {
+        if (id === requestId) MessageUtil.error("订单详情读取失败，请重试。")
     } finally {
-        isLoading.value = false
+        if (id === requestId) isLoading.value = false
     }
 }
 
@@ -142,6 +166,16 @@ watch(
     },
     { deep: true, immediate: true },
 )
+
+// 订单详情来自异步更新的索引. 受理或网络中断后即使第一次回查仍为空也不能重新开放退款.
+const expectedCount = ref(0)
+watch(
+    () => data.id,
+    () => {
+        expectedCount.value = 0
+    },
+)
+const summary = computed(() => summarizeRefunds(dataAc.value.payment?.total_amount ?? 0, refundList.value, expectedCount.value))
 
 const availableRefundAmount = computed(() => {
     // 如果没有支付信息, 或者未支付, 或者关闭, 则可退款金额为 0
@@ -155,32 +189,15 @@ const availableRefundAmount = computed(() => {
         return 0
     }
 
-    // 如果没有退款信息, 可退款金额就是订单总金额
-    if (refundList.value.length === 0) {
-        return dataAc.value.payment.total_amount / 100
-    }
-
-    // 根据退款信息计算可退款金额
-    const totalRefunded = refundList.value.reduce((acc, item) => acc + (item.refund_amount || 0), 0)
-    return Math.max(0, dataAc.value.payment.total_amount - totalRefunded) / 100 // 确保不小于 0
+    return summary.value.available / 100
 })
 
-// 退款成功后触发事件
-const handleRefundSubmit = async () => {
+// 受理、终态或结果未知都回查订单, 不在父组件追加退款成功提示.
+const handleRefundSubmit = async (id: string) => {
+    if (id !== dataAc.value.id) return
+    expectedCount.value = refundList.value.length + 1
     emit("edit-status", true)
-
-    // 重新获取订单详情
-    const req: OrderGetByIDRequest = {
-        id: dataAc.value.id,
-    }
-    const res = await getByIDAdminAPI(req)
-    if (res.data.code === ResponseCode.OrderGetByIDSuccess) {
-        syncOrderData(res.data.data)
-        MessageUtil.success("退款提交成功")
-    } else {
-        const msg = handleResErr(res)
-        MessageUtil.error(msg)
-    }
+    await loadOrderDetail()
 }
 
 // 提交备注成功后触发事件

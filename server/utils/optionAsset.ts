@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : app-option 静态资产镜像共享工具 (bug02 260831-01: favicon/logo 镜像共用)
+ * Description : app-option 静态资产镜像共享工具 (bug02 260831-01: favicon/logo 镜像共用), 区分空值和读取失败
  */
 
 /**
@@ -19,6 +19,8 @@
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { ResponseCode } from "@/api/response/code"
 
 // public 目录的存在性标记文件(仓库自带, dev/build 产物中均存在), 用于把探测候选收敛到真实 public 目录
 export const PUBLIC_DIR_MARKER = "demo-logo.svg"
@@ -156,7 +158,8 @@ export function normalizeOptionAssetUrl(raw: string, apiBase: string, publicBase
  * @param apiBase 后端直连地址(runtimeConfig.apiBase).
  * @param key app-option 中的资产键名(如 favicon / logo).
  * @param timeoutMs 拉取超时毫秒数.
- * @returns 资产 value(未配置/接口异常时返回空字符串, 异常不抛出由调用方决策).
+ * @returns 资产 value, 仅明确的空字符串表示清空.
+ * @throws 接口业务失败、资产缺失或类型异常时抛错, 调用方保留已有镜像.
  */
 export async function readAppOptionAssetValue(apiBase: string, key: string, timeoutMs: number): Promise<string> {
     const res = await $fetch<{ code: number; data?: Record<string, { value?: string } | undefined> }>(`${apiBase}/api/v1/setting/get-app-option`, {
@@ -164,5 +167,9 @@ export async function readAppOptionAssetValue(apiBase: string, key: string, time
         timeout: timeoutMs,
         retry: 0,
     })
-    return res.data?.[key]?.value ?? ""
+    const value = res?.data?.[key]?.value
+    if (res?.code !== ResponseCode.GetAPPOptionSuccess || typeof value !== "string") {
+        throw new Error("app-option-invalid")
+    }
+    return value
 }

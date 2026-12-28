@@ -3,10 +3,10 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 获取自己星标、收藏的文章
+ * Description : 分页获取自己星标、收藏的文章
  */
 
-import { type PaginationRequest, request, routerGroup } from "@/api/request"
+import { type PaginationWithoutKeyWord, request, routerGroup } from "@/api/request"
 import type { Pagination, Res, ResPromise } from "@/api/response"
 import type { DataWithImg } from "@/components/common" // 图片填充方式
 
@@ -22,7 +22,7 @@ export interface PostStarRes extends DataWithImg {
 }
 
 // 获取自己星标、收藏的文章
-export function postStarGetOwnAPI(requestData: PaginationRequest): ResPromise<Res<Pagination<PostStarRes>>> {
+export function postStarGetOwnAPI(requestData: PaginationWithoutKeyWord): ResPromise<Res<Pagination<PostStarRes>>> {
     const urlStr = routerGroup + "/post/star-get-own"
     return request({
         url: urlStr,

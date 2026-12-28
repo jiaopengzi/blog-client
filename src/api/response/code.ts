@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 响应状态码
+ * Description : 响应状态码, 含退款结果与权限版本冲突
  */
 
 export enum ResponseCode {
@@ -300,6 +300,8 @@ export enum ResponseCode {
     OrderCheckoutOrderIDMismatch = 5030, // 订单结算订单 ID 不匹配, 请重新下单
     OrderCloseSuccess = 5031, // 订单关闭成功
     OrderCanNotClose = 5032, // 订单无法关闭, 可能是订单状态不正确
+    OrderRefundProcessing = 5033, // 渠道已受理, 尚未到账
+    OrderRefundUnsuccessful = 5034, // 退款关闭或失败
 
     // 支付相关
     PayNewPayerError = 6000, // 新支付者错误
@@ -388,7 +390,10 @@ export enum ResponseCode {
     UpdateRoleSuccess = 8403, // 更新角色成功
     UpsertPermissionRoleSuccess = 8404, // 更新角色权限成功
     DeletePermissionRoleSuccess = 8405, // 删除角色权限成功
+    GetPermissionRoleIsNoData = 8406, // 当前单元格未设置配额
     GetPermissionRoleSuccess = 8407, // 获取角色权限成功
+    RoleVersionConflict = 8410, // 权限矩阵已被其他管理员更新
+    RoleCachePending = 8411, // 角色已保存, 等待缓存刷新
 
     // 登录日志相关
     GetLoginLogsSuccess = 8500, // 获取登录日志成功

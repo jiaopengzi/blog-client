@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : admin 后台父壳 (阶段 6: 完整 AdminLayout)
+ * Description : admin 后台父壳 (阶段 6: 完整 AdminLayout), 首次权限加载失败可重试
 -->
 
 <!--
@@ -23,6 +23,7 @@ import NoPermission from "@/components/views/admin/component/main/no-permission"
 import NotFound from "@/components/views/not-found"
 import { LocalStorageKey } from "@/stores/local"
 import { PermissionNames } from "@/api/permissionRole/permissionNames"
+import { usePermissionRoleStore } from "@/stores/permissionRole"
 import { useUserStore } from "@/stores/user"
 import { MessageUtil } from "@/utils/message"
 
@@ -36,7 +37,6 @@ useHead({
 const router = useRouter()
 const route = useRoute()
 
-const hasPermissionLoginAdmin = ref(false)
 const noPermissionHeadTitle = ref("")
 const noPermissionDisplay = ref("")
 
@@ -48,12 +48,16 @@ const isLoading = ref(true)
 
 const userStore = useUserStore()
 
-const updatePermissionLoginAdmin = () => {
+const permissionStore = usePermissionRoleStore()
+const hasPermissionLoginAdmin = computed(() => userStore.hasPermission(PermissionNames.LoginAdmin))
+const retryPermissionLoad = async () => {
+    if (isLoading.value) return
     isLoading.value = true
-    if (userStore.hasPermission(PermissionNames.LoginAdmin)) {
-        hasPermissionLoginAdmin.value = true
+    try {
+        if (await permissionStore.updateFromServer()) await userStore.getUserInfoByToken(true)
+    } finally {
+        isLoading.value = false
     }
-    isLoading.value = false
 }
 
 const containerRef = useTemplateRef<HTMLElementRef | null>("containerRef")
@@ -107,7 +111,7 @@ const handleSelect = async (index: string) => {
 }
 
 onBeforeMount(() => {
-    updatePermissionLoginAdmin()
+    isLoading.value = false
     // 拿到当前路由, 更新权限
     updatePermission(router.currentRoute.value.path)
 })
@@ -124,6 +128,13 @@ watch(
 <template>
     <!-- 加载中, 防止页面失去响应提高用户体验 -->
     <div v-if="isLoading" v-loading="isLoading" element-loading-text="加载中..." class="loading"></div>
+
+    <!-- 身份已验证但权限尚不可用时禁止渲染后台内容, 重试成功后重新计算当前账号权限. -->
+    <el-result v-else-if="!permissionStore.getIsLoaded && permissionStore.refreshFailed" icon="warning" title="权限加载失败">
+        <template #extra>
+            <el-button type="primary" @click="retryPermissionLoad">重新加载权限</el-button>
+        </template>
+    </el-result>
 
     <!-- 登录且有后台权限 → admin 布局（未知子路径由 pages/admin/[...slug].vue 抛 fatal 404 交全局错误页）;
          其余（未登录/无后台权限）→ 统一 404 视图 -->

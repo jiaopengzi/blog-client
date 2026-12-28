@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 权限角色工具函数
+ * Description : 角色选择状态与权限提交工具函数
  */
 
 import type { UpdateRoleRequest, UpdateRolesRequest } from "@/api/permissionRole/updateRoles"
@@ -88,4 +88,15 @@ export const getSortedLimitPeriodKeys = (() => {
 export const getSafeProperty = (obj: Record<string, PermissionRole> | null, key: string, defaultValue: PermissionRole | null = null): PermissionRole | null => {
     if (!obj) return defaultValue
     return obj[key] !== undefined && obj[key] !== null ? obj[key] : defaultValue
+}
+
+/**
+ * 从矩阵计算表头状态, 不单独存储全选标记.
+ * @param rows - 编辑中的权限矩阵.
+ * @param roleName - 当前列角色.
+ * @returns 全选与半选状态.
+ */
+export function getRoleSelection(rows: PermissionRow[], roleName: string) {
+    const count = rows.filter((row) => row[roleName]).length
+    return { allSelected: count > 0 && count === rows.length, indeterminate: count > 0 && count < rows.length }
 }

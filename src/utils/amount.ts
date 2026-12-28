@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 金额处理工具
+ * Description : 金额换算, 按分四舍五入
  */
 
 /** 将分转换为元
@@ -31,21 +31,8 @@ export const fenToYuan = (fen: number | string, withUnit = false) => {
  * 如果输入是数字, 则直接转换为分
  */
 export const yuanToFen = (yuan: number | string, isString = false) => {
-    // 如果是字符串, 判断是否有单位元
-    let fen: number = 0
-
-    if (typeof yuan === "string" && yuan.endsWith("元")) {
-        yuan = yuan.slice(0, -1).trim() // 去掉单位
-        fen = Math.round(parseFloat(yuan) * 100) // 将元转换为分
-    }
-    if (typeof yuan === "string" && !yuan.endsWith("元")) {
-        yuan = yuan.trim() // 去除首尾空白
-        fen = Math.round(parseFloat(yuan) * 100) // 将元转换为分
-    }
-
-    if (typeof yuan === "number") {
-        fen = yuan * 100 // 将元转换为分
-    }
-
+    // 数字和字符串必须使用相同的舍入规则, 否则 0.29 元会被传成 28.999999999999996 分.
+    const value = typeof yuan === "string" ? parseFloat(yuan.trim()) : yuan
+    const fen = Math.round(value * 100)
     return isString ? fen.toString() : fen
 }

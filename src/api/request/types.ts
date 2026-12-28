@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 请求相关类型 (阶段 1 重写: 去除 axios 依赖)
+ * Description : 请求相关类型 (阶段 1 重写: 去除 axios 依赖), 通用批量删除参数
  */
 
 /**
@@ -22,6 +22,11 @@ export interface ReqProgressEvent {
 
 export type QueryParamsRecord<T extends string | number | symbol> = {
     [key in T]?: string | number | boolean
+}
+
+// 通用表格按所选主键批量删除
+export interface DeleteRowsRequest {
+    id_list: string[]
 }
 
 // 分页请求参数

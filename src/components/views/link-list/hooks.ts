@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 链接列表 hooks
+ * Description : 链接分页与当前请求加载状态
  */
 
 import { type Reactive, reactive, ref } from "vue"
@@ -16,6 +16,7 @@ import { usePagination } from "@/components/hooks/usePagination"
 import { RouteNames, routerPushByParams } from "@/router"
 import { parseRouteQuery } from "@/utils/queryParam"
 
+/** 根据当前查询条件维护链接列表, 仅最近一次请求结束时取消加载提示. */
 export function useLinkList(queryParams: Reactive<ViewLinkRequest>) {
     const route = useRoute()
     const router = useRouter()
@@ -24,17 +25,14 @@ export function useLinkList(queryParams: Reactive<ViewLinkRequest>) {
 
     const pagination = reactive<Pagination<LinkRes>>(getEmptyPagination<LinkRes>())
 
-    async function getPaginate(): Promise<Pagination<LinkRes>> {
+    async function getPaginate(req: ViewLinkRequest, isCurrent: () => boolean): Promise<Pagination<LinkRes>> {
         isShowLoading.value = true
-        const res = await viewLinkAPI(queryParams)
-        if (res.data.code === ResponseCode.LinkViewSuccess) {
-            isShowLoading.value = false
-            return res.data.data
+        try {
+            const res = await viewLinkAPI(req)
+            return res.data.code === ResponseCode.LinkViewSuccess ? res.data.data : getEmptyPagination<LinkRes>()
+        } finally {
+            if (isCurrent()) isShowLoading.value = false
         }
-
-        isShowLoading.value = false
-
-        return getEmptyPagination<LinkRes>()
     }
 
     // 更新路由参数并跳转

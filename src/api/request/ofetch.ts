@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 统一请求层, 支持离页发送及账号切换时的重试隔离
+ * Description : 统一请求层, 区分传输错误与响应处理, 只读请求按策略重试
  */
 
 /**
@@ -25,6 +25,7 @@ import { useUserStore } from "@/stores/user"
 
 import { resolveApiBase } from "./base"
 import { handleAccessTokenRefresh, handleSetupStatus, handleUserLoggedInElsewhere } from "./ofetchHandlers"
+import { getRetryPolicy } from "./retryPolicy"
 import { tabSyncManager } from "./tabSyncManager"
 import type { ReqProgressEvent } from "./types"
 
@@ -72,24 +73,12 @@ export interface OfetchRequestError extends Error {
 // 是否已经请求过 isSetupAPI 接口, 避免重复请求
 let isSetupAPIRequested = false
 
-// 写方法集合 (ofetch 默认重试策略仅覆盖 GET 等幂等方法)
-const PAYLOAD_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
-
-/**
- * isPayloadMethod 判断 HTTP 方法是否为携带请求体的写方法.
- * @param method - 大写 HTTP 方法名.
- * @returns true 表示写方法.
- */
-function isPayloadMethod(method: string): boolean {
-    return PAYLOAD_METHODS.has(method)
-}
-
 // 是否已经显示过 用户在其他设备登录 的提示
 let isShowUserLoggedInElsewhere = false
 
 // ofetch 实例: 保留默认重试语义——GET 等幂等请求在瞬时网络错误 (无响应, 含 SPA 切页后首个请求
 // 命中浏览器 keep-alive 连接竞态导致的 Failed to fetch) 与 5xx 时自动重试一次;
-// POST/PUT/PATCH/DELETE 等写方法默认不重试 (避免重复写). 业务 401 token 刷新仍由 refresh 逻辑统一处理.
+// 特殊 GET 和 POST 由 getRetryPolicy 显式判定. 业务 401 token 刷新仍由 refresh 逻辑统一处理.
 const http = $fetch.create({})
 
 // 构建请求头: 附加 Bearer token (仅客户端, 读 pinia userStore)
@@ -312,8 +301,11 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
         delete requestHeaders["Content-Type"]
     }
 
+    const method = (config.method || "get").toUpperCase()
+    const policy = getRetryPolicy(config.url, method)
     const opts: Record<string, unknown> = {
-        method: (config.method || "get").toUpperCase(),
+        method,
+        ...(policy === "default" ? {} : { retry: 0 }),
         body: config.data,
         query: config.params,
         headers: requestHeaders,
@@ -321,38 +313,31 @@ export async function request<T = any>(config: RequestConfig): Promise<OfetchRes
         ...(config.keepalive ? { keepalive: true } : {}),
     }
 
+    let res: FetchResponse<T>
     try {
-        const res = await http.raw<T>(url, opts)
-        return await applyResponseHandlers(shapeResponse(res, config), config, session)
+        res = await http.raw<T>(url, opts)
     } catch (err) {
         const fetchError = err as FetchError
-
-        // 瞬时网络错误重试: SPA 切页后首个请求可能命中浏览器 keep-alive 连接竞态
-        // (无响应 Failed to fetch, 请求未真正到达服务端). GET 已由 ofetch 默认重试覆盖;
-        // 写方法默认不重试, 这里仅对"无响应"错误补一次重试; 有响应 (4xx/5xx) 不重试,
-        // 避免服务端已处理但响应丢失时重复提交写操作.
-        if (
-            typeof window !== "undefined" &&
-            session === tabSyncManager.session &&
-            !fetchError.response &&
-            isPayloadMethod((config.method || "get").toUpperCase())
-        ) {
+        // 仅对已确认无副作用的 POST 读取补一次重试. 写请求无响应也可能已被服务端处理.
+        if (policy === "network" && typeof window !== "undefined" && session === tabSyncManager.session && !fetchError.response) {
             try {
-                const retryRes = await http.raw<T>(url, opts)
-                return await applyResponseHandlers(shapeResponse(retryRes, config), config, session)
-            } catch {
-                // 重试仍失败, 继续走下方错误塑形与抛出
+                res = await http.raw<T>(url, opts)
+            } catch (retryError) {
+                throw transportError(retryError as FetchError, config)
             }
+        } else {
+            throw transportError(fetchError, config)
         }
-
-        const shapedError = shapeError(fetchError, config)
-
-        // 处理 isSetupAPI 状态 (只执行一次)
-        if (fetchError.response && !isSetupAPIRequested) {
-            handleSetupStatus(fetchError.response.status)
-            isSetupAPIRequested = true
-        }
-
-        throw shapedError
     }
+
+    // 已收到 HTTP 响应. 塑形、会话刷新或业务处理的异常均须原样交给调用方, 不能再次发送请求.
+    return applyResponseHandlers(shapeResponse(res, config), config, session)
+}
+
+function transportError(error: FetchError, config: RequestConfig) {
+    if (error.response && !isSetupAPIRequested) {
+        handleSetupStatus(error.response.status)
+        isSetupAPIRequested = true
+    }
+    return shapeError(error, config)
 }

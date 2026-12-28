@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 刷新访问令牌 (阶段 1 重写: axios -> ofetch)
+ * Description : 刷新访问令牌 (阶段 1 重写: axios -> ofetch), 禁止重复轮换
  */
 
 /**
@@ -30,6 +30,7 @@ export async function accessTokenRefreshAPI(): ResPromise<Res<AccessTokenRespons
     const res = await $fetch.raw<Res<AccessTokenResponse>>(resolveApiBase() + urlStr, {
         method: "GET",
         credentials: "same-origin",
+        retry: 0,
     })
 
     return {

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 处理响应错误
+ * Description : 兼容业务响应与 HTTP 包装的错误信息
  */
 
 import type { Pagination, Res, ResResponse } from "./types"
@@ -16,15 +16,15 @@ import type { Pagination, Res, ResResponse } from "./types"
  */
 export const handleResErr = <T>(res: ResResponse<Res<T>> | Res<T>, msgTitle: string = ""): string => {
     // 处理响应数据
-    const resAc = "data" in res ? (res as ResResponse<Res<T>>).data : (res as Res<T>)
+    const resAc = "code" in res && "msg" in res ? res : res.data
 
     // 错误信息
-    let errMsg = resAc.msg || msgTitle
+    let errMsg = resAc?.msg || msgTitle
 
-    const resData = resAc.data
+    const resData = resAc?.data
 
     // 如果 data 不为空且不是对象
-    if (resData !== null && typeof resData !== "object" && resData !== "") {
+    if (resData !== null && resData !== undefined && typeof resData !== "object" && resData !== "") {
         return (errMsg += "：" + resData)
     }
 

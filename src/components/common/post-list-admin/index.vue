@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 后台文章列表
+ * Description : 后台文章列表, 批量操作后同步页面缓存
 -->
 
 <template>
@@ -134,7 +134,7 @@ import { ElMessage } from "element-plus"
 import { computed, reactive, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import { Target } from "@/api/common"
-import { batchOperationPostStatusAPI, type BatchOperationPostStatusRequest, type PostStatusOperation } from "@/api/post/batchOperationPostStatus"
+import type { BatchOperationPostStatusRequest, PostStatusOperation } from "@/api/post/batchOperationPostStatus"
 import { CustomFields, CustomFieldsDisplay, type PostResPaginationByAdmin, PostStatusCode, PostStatusDisplay, PostType } from "@/api/post/common"
 import { deletePostAPI, type DeletePostRequest } from "@/api/post/delete"
 import type { ViewPostByAdminRequest } from "@/api/post/viewByAdmin"
@@ -155,11 +155,10 @@ import { usePostView } from "@/components/hooks/usePostView"
 import { useUserStore } from "@/stores/user"
 import { fenToYuan, yuanToFen } from "@/utils/amount"
 import { confirmCommon } from "@/utils/confirm"
-import { pollingGetStreamIDsStatus } from "@/utils/getStreamIDsStatus"
 import { MessageUtil } from "@/utils/message"
 import { invalidateSsrRenderCache } from "@/utils/ssrCache"
 
-import { useAPI } from "./api"
+import { updateBatchStatus, useAPI } from "./api"
 import { generateCols } from "./cols"
 import { useHeader } from "./hooks"
 import { getPostAdminRoleName, shouldShowAdvancedPostAdminTools, shouldShowPostAdminMutationTools } from "./permissions"
@@ -458,6 +457,7 @@ const runSearch = async () => {
 // 批量操作
 const loadingBatchOperation = ref(false)
 const handlePostStatusOperation = async () => {
+    if (loadingBatchOperation.value) return
     if (postStatusOperationList.value.length > 0) {
         confirmCommon(
             "确认更改?",
@@ -470,27 +470,25 @@ const handlePostStatusOperation = async () => {
                     operation_list: postStatusOperationList.value,
                 }
 
-                batchOperationPostStatusAPI(req).then(async (res) => {
-                    if (res.data.code === ResponseCode.PostStatusBatchOperationSuccess) {
-                        const msg = res.data.msg + "，请稍后刷新页面查看最新数据"
-
-                        // 保证有数据且包含 stream_items 字段才进行轮询
-                        if (res.data.data && res.data.data.stream_items) {
-                            await pollingGetStreamIDsStatus(res.data.data.stream_items)
+                updateBatchStatus(req)
+                    .then(async (res) => {
+                        if (res.data.code === ResponseCode.PostStatusBatchOperationSuccess) {
+                            const msg = res.data.msg + "，请稍后刷新页面查看最新数据"
+                            MessageUtil.success(msg, 3000)
+                            await updatePaginate()
+                            if (showPostAdminMutationTools.value) {
+                                await getPostCountStatus()
+                            }
+                        } else {
+                            MessageUtil.error(res.data.msg, 3000)
                         }
-
-                        MessageUtil.success(msg, 3000)
-                        await updatePaginate()
-                        if (showPostAdminMutationTools.value) {
-                            await getPostCountStatus()
-                        }
-
+                    })
+                    .catch(() => {
+                        MessageUtil.error("批量操作结果未确认，请刷新列表核对。", 3000)
+                    })
+                    .finally(() => {
                         loadingBatchOperation.value = false
-                    } else {
-                        loadingBatchOperation.value = false
-                        MessageUtil.error(res.data.msg, 3000)
-                    }
-                })
+                    })
             },
 
             // 取消后的操作

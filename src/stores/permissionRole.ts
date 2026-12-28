@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 权限角色
+ * Description : 按完整快照刷新权限与会员角色
  */
 
 import { acceptHMRUpdate, defineStore } from "pinia"
@@ -66,15 +66,19 @@ export interface PermissionRoleStore {
     permissionList: Permission[]
     membershipRoles: string[] // 会员角色列表
     isLoadedPermissionRole: boolean
+    refreshFailed: boolean
+    refreshId: number
 }
 
 // 创建一个空的权限角色存储
 function createEmptyPermissionRoleStore(): PermissionRoleStore {
     return {
-        roles: {} as RoleWithLimit,
+        roles: { roles: [], permission_role: {} },
         permissionList: [],
         membershipRoles: [],
         isLoadedPermissionRole: false,
+        refreshFailed: false,
+        refreshId: 0,
     }
 }
 
@@ -164,29 +168,46 @@ export const usePermissionRoleStore = defineStore("permissionRole", {
 
         /**
          * updateFromServer 从服务器更新权限角色与会员角色数据
-         * 会依次请求角色列表, 权限列表和会员角色列表, 并在成功后更新 store
-         * @returns Promise 在全部请求处理完成后结束
+         * 三个依赖必须同时成功, 失败时保留上次可用快照. 迟到的刷新不得覆盖新结果.
+         * @returns 本次是否提交了完整快照.
          */
-        async updateFromServer(): Promise<void> {
-            // 获取角色列表
-            const resRole = await getRolesAPI()
-            if (resRole.data.code === ResponseCode.GetRoleSuccess) {
-                this.roles = resRole.data.data
-            }
+        async updateFromServer(): Promise<boolean> {
+            const id = ++this.refreshId
+            try {
+                const [{ data: role }, { data: permission }, { data: membership }] = await Promise.all([
+                    getRolesAPI(),
+                    getPermissionsAPI(),
+                    getMembershipRolesAPI(),
+                ])
+                if (id !== this.refreshId) return false
+                if (
+                    role.code !== ResponseCode.GetRoleSuccess ||
+                    !Array.isArray(role.data?.roles) ||
+                    !role.data.roles.length ||
+                    !role.data.roles.every((item) => item?.role_name && Array.isArray(item.permission_names)) ||
+                    permission.code !== ResponseCode.GetPermissionSuccess ||
+                    !Array.isArray(permission.data) ||
+                    !permission.data.length ||
+                    membership.code !== ResponseCode.MembershipGetRolesSuccess ||
+                    !Array.isArray(membership.data)
+                ) {
+                    this.refreshFailed = true
+                    return false
+                }
 
-            // 获取权限列表
-            const resPermission = await getPermissionsAPI()
-            if (resPermission.data.code === ResponseCode.GetPermissionSuccess) {
-                this.permissionList = resPermission.data.data
+                // $patch 对普通对象默认递归合并, 整体替换才能清空最后一条配额.
+                this.$patch((state) => {
+                    state.roles = { ...role.data, permission_role: role.data.permission_role ?? {} }
+                    state.permissionList = permission.data
+                    state.membershipRoles = membership.data
+                    state.isLoadedPermissionRole = true
+                    state.refreshFailed = false
+                })
+                return true
+            } catch {
+                if (id === this.refreshId) this.refreshFailed = true
+                return false
             }
-
-            // 获取会员角色列表
-            const resRoleMembership = await getMembershipRolesAPI()
-            if (resRoleMembership.data.code === ResponseCode.MembershipGetRolesSuccess) {
-                this.membershipRoles = resRoleMembership.data.data
-            }
-
-            this.isLoadedPermissionRole = true
         },
 
         /**

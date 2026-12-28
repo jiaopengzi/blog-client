@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 退款列表
+ * Description : 显示每笔退款状态与已结算金额
 -->
 
 <template>
@@ -12,20 +12,20 @@
         <el-table :data="items" style="width: 100%" border stripe max-height="420" row-class-name="refund-details-row">
             <el-table-column prop="refund_transaction_id" label="退款交易ID" />
             <el-table-column prop="reason" label="退款原因" />
-            <el-table-column prop="total_amount" label="已退款金额" align="center">
+            <el-table-column prop="status" label="状态">
+                <template #default="{ row }">{{ refundLabel(row.status) }}</template>
+            </el-table-column>
+            <el-table-column prop="refund_amount" label="申请金额" align="center">
                 <template #default="{ row }">{{ fenToYuan(row.refund_amount, true) }}</template>
             </el-table-column>
         </el-table>
-        <p class="amount-info" v-if="isAllRefunded">
+        <p class="amount-info">
             支付总金额：<span class="amount">{{ fenToYuan(totalPaidAmount, true) }}</span>，已退款金额：<span class="refund">{{
-                fenToYuan(totalPaidAmount - computedFinal(totalPaidAmount, items), true)
-            }}</span>，已全部退款。
-        </p>
-
-        <p class="amount-info" v-else>
-            支付总金额：<span class="amount">{{ fenToYuan(totalPaidAmount, true) }}</span>，已退款金额：<span class="refund">{{
-                fenToYuan(totalPaidAmount - computedFinal(totalPaidAmount, items), true)
-            }}</span>，剩余可退款金额：<span class="final-amount">{{ fenToYuan(computedFinal(totalPaidAmount, items), true) }}</span>。
+                fenToYuan(summary.refunded, true)
+            }}</span>。
+            <template v-if="summary.pending">退款状态待确认，请稍后刷新，勿重复提交。</template>
+            <template v-else-if="summary.available === 0">已全部退款。</template>
+            <template v-else>剩余可退款金额：<span class="final-amount">{{ fenToYuan(summary.available, true) }}</span>。</template>
         </p>
     </div>
 </template>
@@ -34,30 +34,25 @@
 import { computed } from "vue"
 
 import type { RefundRes } from "@/api/order/common"
+import { RefundStatusDisplay } from "@/api/pay/common"
 import { fenToYuan } from "@/utils/amount"
+
+import { summarizeRefunds } from "./summary"
 
 defineOptions({ name: "RefundList" })
 
-const { totalPaidAmount, items } = defineProps<{
+const {
+    totalPaidAmount,
+    items,
+    expectedCount = 0,
+} = defineProps<{
     totalPaidAmount: number // 订单总金额
     items: RefundRes[]
+    expectedCount?: number
 }>()
 
-// 计算剩余可退款金额
-const computedFinal = (total: number, couponList: RefundRes[]) => {
-    if (couponList.length === 0) return total
-    // 依次扣除每笔退款金额
-    const final = couponList.reduce((acc, item) => {
-        return acc - (item.refund_amount || 0)
-    }, total)
-
-    // 如果最终金额小于 0, 则返回 0
-    return final < 0 ? 0 : final
-}
-
-const isAllRefunded = computed(() => {
-    return computedFinal(totalPaidAmount, items) === 0
-})
+const summary = computed(() => summarizeRefunds(totalPaidAmount, items, expectedCount))
+const refundLabel = (status: RefundRes["status"]) => RefundStatusDisplay[status] ?? "状态待确认"
 </script>
 
 <style lang="scss" scoped>

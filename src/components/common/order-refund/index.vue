@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 退款申请
+ * Description : 退款申请及订单回查通知
 -->
 
 <template>
@@ -53,7 +53,7 @@ const { orderId, availableRefundAmount } = defineProps<{
 }>()
 
 const emit = defineEmits<{
-    (event: "refund-submit-success"): void // 退款提交成功
+    (event: "refund-submitted", id: string): void // 通知父级重新查询最新退款状态
 }>()
 
 // 表单实例
@@ -91,9 +91,9 @@ const rules: FormRules<OrderRefundRequest> = {
 const { isCaptchaBtnDisabled, isRefundBtnLoading, captchaBtnText, sendCaptcha, runRefund } = useOrderRefund(formRef, formRefund)
 
 const handleRefund = async () => {
-    const success = await runRefund()
-    if (success) {
-        emit("refund-submit-success")
+    const shouldRefresh = await runRefund()
+    if (shouldRefresh) {
+        emit("refund-submitted", formRefund.value.id)
     }
 }
 </script>

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 角色相关
+ * Description : 系统角色和权限快照版本
  */
 
 import type { UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
@@ -27,6 +27,7 @@ export interface Role {
 }
 
 export interface RoleWithLimit {
+    version?: string // 兼容旧服务
     roles: Role[]
     permission_role: Record<string, UpsertPermissionRoleRequest>
 }

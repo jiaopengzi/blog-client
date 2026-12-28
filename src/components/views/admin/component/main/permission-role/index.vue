@@ -3,14 +3,20 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 权限角色管理
+ * Description : 权限草稿、版本提交与单项配额管理
 -->
 
 <template>
     <section>
         <div class="container">
             <div class="btns">
-                <el-button v-permission="PermissionNames.PermissionRole" type="primary" @click="updatePermission"> 更新权限 </el-button>
+                <el-button v-permission="PermissionNames.PermissionRole" type="primary" :disabled="!editable" :loading="submitting" @click="updatePermission">
+                    更新权限
+                </el-button>
+                <template v-if="!permissionRoleStore.getIsLoaded || permissionRoleStore.refreshFailed || conflict">
+                    <span>{{ refreshHint }}</span>
+                    <el-button :loading="refreshing" @click="retryRefresh">重新加载</el-button>
+                </template>
             </div>
             <el-table :data="permissionsData" class="permission-table" table-layout="auto" stripe height="calc(100vh - 142px)">
                 <!-- 序号列 -->
@@ -19,14 +25,15 @@
                 <el-table-column prop="permissionDescription" label="权限" width="180"></el-table-column>
 
                 <!-- 循环生成角色列 -->
-                <el-table-column v-for="role in rolesList" :key="role.role_name">
+                <el-table-column v-for="role in headers" :key="role.role_name">
                     <template #header>
                         <div class="header-wrapper">
                             {{ role.description }}
                             <el-checkbox
-                                v-model="role.allSelected"
-                                @change="selectAll(role.role_name)"
-                                :disabled="disabledRoleNames.includes(role.role_name)"
+                                :model-value="role.allSelected"
+                                :indeterminate="role.indeterminate"
+                                @change="selectAll(role.role_name, $event === true)"
+                                :disabled="!editable || disabledRoleNames.has(role.role_name)"
                             ></el-checkbox>
                         </div>
                     </template>
@@ -36,17 +43,18 @@
                                 <el-checkbox
                                     class="cell-checkbox"
                                     v-model="row[role.role_name]"
-                                    :disabled="disabledRoleNames.includes(role.role_name)"
+                                    :disabled="!editable || disabledRoleNames.has(role.role_name)"
                                 ></el-checkbox>
                                 <el-button
                                     type="primary"
                                     class="cell-edit"
-                                    v-if="!disabledRoleNames.includes(role.role_name)"
+                                    :disabled="!editable || saving"
+                                    v-if="!disabledRoleNames.has(role.role_name)"
                                     @click="handleCellEditClick(row.permissionName, role.role_name)"
                                     >编辑</el-button
                                 >
                             </div>
-                            <span class="cell-down" v-if="!disabledRoleNames.includes(role.role_name)">
+                            <span class="cell-down" v-if="!disabledRoleNames.has(role.role_name)">
                                 {{
                                     getSafeProperty(permissionRole, row.permissionName + role.role_name)?.limit_count
                                         ? `限制次数:${getSafeProperty(permissionRole, row.permissionName + role.role_name)?.limit_count}`
@@ -59,12 +67,18 @@
             </el-table>
         </div>
         <!-- 弹窗 edit -->
-        <el-dialog v-model="editItemDialogVisibleStatus" @close="editItemHandleDialogClose" width="35%">
+        <el-dialog v-model="visible" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" destroy-on-close width="35%">
             <template #header>
                 <h3>编辑</h3>
             </template>
             <template #default>
+                <div v-if="state === 'failed'">
+                    配额读取失败，无法提交。
+                    <el-button @click="open(permissionRoleForm.permission_name, permissionRoleForm.role_name)">重新读取</el-button>
+                </div>
                 <el-form
+                    v-loading="state === 'loading'"
+                    :disabled="disabled"
                     :rules="rules"
                     :label-position="labelPosition"
                     label-width="100px"
@@ -85,7 +99,7 @@
                         <h4>0：不限制(不受时长限制)，大于0：对应限制次数。</h4>
                     </el-form-item>
                     <el-form-item label="限制次数" prop="limit_count">
-                        <el-input type="number" v-model="permissionRoleForm.limit_count" />
+                        <el-input type="number" v-model.number="permissionRoleForm.limit_count" />
                     </el-form-item>
                     <el-form-item label="限制次数选项">
                         <div class="multi-btn">
@@ -102,7 +116,7 @@
                     </el-form-item>
 
                     <el-form-item label="限制时长-秒" prop="limit_period">
-                        <el-input type="number" v-model="permissionRoleForm.limit_period" />
+                        <el-input type="number" v-model.number="permissionRoleForm.limit_period" />
                     </el-form-item>
 
                     <el-form-item label="限制时长选项">
@@ -120,8 +134,8 @@
                     </el-form-item>
 
                     <div class="save-delete">
-                        <el-button size="default" type="primary" @click="submitUpsertForm(permissionRoleFormRef as FormInstance)">保存</el-button>
-                        <el-button size="default" type="danger" @click="submitDeleteForm(permissionRoleFormRef as FormInstance)">删除</el-button>
+                        <el-button size="default" type="primary" @click="save(permissionRoleFormRef ?? undefined)">保存</el-button>
+                        <el-button size="default" type="danger" @click="save(permissionRoleFormRef ?? undefined, true)">删除</el-button>
                     </div>
                 </el-form>
             </template>
@@ -130,15 +144,11 @@
 </template>
 
 <script lang="ts" setup>
-import type { FormInstance, FormRules } from "element-plus" // 需要全部安装 npm i element-plus -S
-import { debounce } from "throttle-debounce"
-import { onBeforeMount, reactive, type Ref, ref, useTemplateRef } from "vue"
+import { ElMessageBox, type FormInstance, type FormRules } from "element-plus"
+import { computed, onBeforeMount, reactive, type Ref, ref, useTemplateRef } from "vue"
 
-import { deletePermissionRoleAPI, type DeletePermissionRoleRequest } from "@/api/permissionRole/deletePermissionRole"
-import { getPermissionRoleAPI, type GetPermissionRoleRequest } from "@/api/permissionRole/getPermissionRole"
-import { type UpdateRoleRequest, updateRolesAPI, type UpdateRolesRequest } from "@/api/permissionRole/updateRoles"
-import { upsertPermissionRoleAPI, type UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
-import { handleResErr, ResponseCode } from "@/api/response"
+import { updateRolesAPI } from "@/api/permissionRole/updateRoles"
+import { ResponseCode } from "@/api/response"
 import { RouteNames } from "@/router"
 import { type Permission, usePermissionRoleStore } from "@/stores/permissionRole"
 import { PermissionNames } from "@/api/permissionRole/permissionNames"
@@ -148,8 +158,9 @@ import { MessageUtil } from "@/utils/message"
 import { adminMenuItemMap } from "@/components/views/admin/component/aside"
 import type { PermissionRow, Role } from "@/components/views/admin/component/main/permission-role"
 
+import { useQuotaEditor } from "./quota"
 import { LimitCount, LimitPeriod, type PermissionRole } from "./types"
-import { buildUpdateRolesRequest, getSafeProperty, hasUpdateRolesChanges } from "./utils"
+import { buildUpdateRolesRequest, getRoleSelection, getSafeProperty, hasUpdateRolesChanges } from "./utils"
 
 defineOptions({ name: RouteNames.PermissionRole })
 
@@ -164,7 +175,7 @@ const userStore = useUserStore()
 const permissionsList: Ref<Permission[]> = ref([])
 
 // 禁用的角色名数组
-const disabledRoleNames = ["Administrator"]
+const disabledRoleNames = new Set(["Administrator"])
 
 // 角色列表和权限角色数据
 const rolesList: Ref<Role[]> = ref([])
@@ -173,42 +184,27 @@ const permissionRole: Ref<Record<string, PermissionRole>> = ref({})
 // 权限表格数据
 const permissionsData: Ref<PermissionRow[]> = ref([])
 
-const editItemDialogVisibleStatus = ref(false)
+const { visible, form: permissionRoleForm, state, disabled, saving, open, save } = useQuotaEditor(permissionRole)
+const headers = computed(() => rolesList.value.map((role) => ({ ...role, ...getRoleSelection(permissionsData.value, role.role_name) })))
+const conflict = ref(false)
+const refreshing = ref(false)
+const submitting = ref(false)
+const editable = computed(
+    () => permissionRoleStore.getIsLoaded && !permissionRoleStore.refreshFailed && !conflict.value && !refreshing.value && !submitting.value,
+)
+const refreshHint = computed(() => {
+    if (conflict.value) return "权限已被其他管理员更新，当前草稿仍保留。"
+    if (permissionRoleStore.getIsLoaded) return "未能刷新权限，当前显示上次数据。"
+    return refreshing.value ? "正在加载权限" : "权限加载失败，暂时无法编辑。"
+})
 
-const editItemHandleDialogClose = () => {
-    editItemDialogVisibleStatus.value = false
-}
-
-// 编辑单元格点击事件
-const handleCellEditClick = async (permissionName: string, roleName: string) => {
-    editItemDialogVisibleStatus.value = true
-    // 更新 permissionRoleForm 数据
-    permissionRoleForm.permission_name = permissionName as PermissionNames
-    permissionRoleForm.role_name = roleName
-    // 设置 limit_count 和 limit_period 默认值
-    permissionRoleForm.limit_count = 0
-    permissionRoleForm.limit_period = 0
-
-    // 更新权限角色信息
-    await updatePermissionRole(permissionName, roleName)
-}
-
-// 获取权限角色信息并回填表单
-const updatePermissionRole = async (permissionName: string, roleName: string) => {
-    // 获取权限角色信息
-    const req: GetPermissionRoleRequest = {
-        permission_name: permissionName as PermissionNames,
-        role_name: roleName,
+function handleCellEditClick(permissionName: PermissionNames, roleName: string) {
+    if (!editable.value || disabledRoleNames.has(roleName)) return
+    if (!rolesList.value.find((role) => role.role_name === roleName)?.permission_names.includes(permissionName)) {
+        MessageUtil.warning("请先更新角色权限，再设置此项配额。")
+        return
     }
-
-    // 从后端获取权限角色信息
-    await getPermissionRoleAPI(req).then((res) => {
-        if (res.data.code === ResponseCode.GetPermissionRoleSuccess) {
-            const permissionRole = res.data.data
-            permissionRoleForm.limit_count = permissionRole.limit_count
-            permissionRoleForm.limit_period = permissionRole.limit_period
-        }
-    })
+    void open(permissionName, roleName)
 }
 
 // 表单 label 位置 top | left | right
@@ -217,13 +213,6 @@ const labelPosition = ref<"left" | "right" | "top">("left")
 const formSize = ref<"" | "default" | "small" | "large">("large")
 
 const permissionRoleFormRef = useTemplateRef<FormInstance>("permissionRoleFormRef")
-
-const permissionRoleForm = reactive<PermissionRole>({
-    permission_name: PermissionNames.AddMedia,
-    role_name: "",
-    limit_count: 0, // 限制次数, 0 表示不限制, >0 表示次数
-    limit_period: 0, // 限制时间段, 0 表示不限制, >0 表示秒数
-})
 
 const handleInsertLimitPeriod = (key: keyof typeof LimitPeriod) => {
     permissionRoleForm.limit_period = LimitPeriod[key]
@@ -253,7 +242,7 @@ const handleInsertLimitCount = (key: keyof typeof LimitCount) => {
  */
 function validateIntegerAroundMinusOne(rule: unknown, value: string, callback: (error?: string | Error | undefined) => void): void {
     // 大于等于 0 的整数
-    if (!/^[0-9]\d*$/.test(value)) {
+    if (!/^[0-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
         callback(new Error("请输入大于等于 0 的整数"))
     } else {
         callback()
@@ -275,82 +264,6 @@ const rules = reactive<FormRules<PermissionRole>>({
     ],
 })
 
-// 提交更新表单
-const submitUpsertForm = debounce(100, async (formEl: FormInstance | undefined) => {
-    if (!formEl) return
-
-    await formEl.validate(async (valid) => {
-        if (valid) {
-            const req: UpsertPermissionRoleRequest = {
-                permission_name: permissionRoleForm.permission_name,
-                role_name: permissionRoleForm.role_name,
-                limit_count: Number(permissionRoleForm.limit_count),
-                limit_period: Number(permissionRoleForm.limit_period),
-            }
-
-            // 当 limit_count 为 0 且 limit_period 不等于 0 时, 警告提示
-            if (req.limit_count === 0 && req.limit_period !== 0) {
-                MessageUtil.warning("限制次数为 0 时，限制时长必须为 0", 0)
-                return
-            }
-
-            // 当 limit_count 和 limit_period 都为 0 时, 提示默认权限配置就是不限制, 不用提交
-            if (req.limit_count === 0 && req.limit_period === 0) {
-                MessageUtil.warning("权限默认不限制，无需操作。", 0)
-                return
-            }
-
-            const { data } = await upsertPermissionRoleAPI(req)
-
-            if (data.code === ResponseCode.UpsertPermissionRoleSuccess) {
-                await refreshPage()
-                MessageUtil.success(data.msg, 6000)
-            } else {
-                MessageUtil.error(handleResErr(data), 0)
-            }
-        }
-    })
-})
-
-// 提交删除表单
-const submitDeleteForm = debounce(100, async (formEl: FormInstance | undefined) => {
-    if (!formEl) return
-
-    await formEl.validate(async (valid) => {
-        if (valid) {
-            const req: DeletePermissionRoleRequest = {
-                permission_name: permissionRoleForm.permission_name,
-                role_name: permissionRoleForm.role_name,
-            }
-
-            // 当 limit_count 和 limit_period 都为 0 时, 提示默认权限配置就是不限制, 不用提交
-            if (permissionRoleForm.limit_count === 0 && permissionRoleForm.limit_period === 0) {
-                MessageUtil.warning("权限默认不限制，无需操作。", 0)
-                return
-            }
-
-            const { data } = await deletePermissionRoleAPI(req)
-
-            if (data.code === ResponseCode.DeletePermissionRoleSuccess) {
-                // 将 limit_count 和 limit_period 设置为 0
-                permissionRoleForm.limit_count = 0
-                permissionRoleForm.limit_period = 0
-                // 添加成功提示
-                await refreshPage()
-                MessageUtil.success(data.msg, 6000)
-            } else {
-                // 添加失败提示
-                MessageUtil.error(data.msg, 0)
-            }
-        }
-    })
-})
-
-// 获取权限列表
-const getPermissions = () => {
-    permissionsList.value = permissionRoleStore.getPermissionList
-}
-
 // 根据权限名获取权限描述
 function getPermissionDescription(permissionName: PermissionNames) {
     const permission = permissionsList.value.find((p) => p.permission_name === permissionName)
@@ -358,10 +271,14 @@ function getPermissionDescription(permissionName: PermissionNames) {
 }
 
 // 初始化权限表格
+let version: string | undefined
 const initPermissionTable = () => {
+    permissionsList.value = permissionRoleStore.getPermissionList
     const { roles, permission_role } = permissionRoleStore.getSystemRoles
+    version = permissionRoleStore.getSystemRoles.version
+    conflict.value = false
     permissionRole.value = permission_role
-    rolesList.value = roles.map((role: Role) => Object.assign({}, role, { allSelected: false }))
+    rolesList.value = roles.map((role) => Object.assign({}, role, { permission_names: [...role.permission_names] }))
 
     // 先清空权限数据, 否则会出现重复数据
     permissionsData.value = []
@@ -385,48 +302,72 @@ const initPermissionTable = () => {
 }
 
 // 全选函数, 根据角色名修改权限数据中对应的权限状态
-function selectAll(roleName: string) {
-    const role = rolesList.value.find((role: Role) => role.role_name === roleName)
-    if (role) {
-        permissionsData.value.forEach((row: PermissionRow) => {
-            row[roleName] = role.allSelected ?? false
-        })
+function selectAll(roleName: string, selected: boolean) {
+    if (!editable.value || disabledRoleNames.has(roleName)) return
+    permissionsData.value.forEach((row) => {
+        row[roleName] = selected
+    })
+}
+
+async function refreshPage() {
+    if (refreshing.value) return
+    refreshing.value = true
+    try {
+        if (await permissionRoleStore.updateFromServer()) {
+            initPermissionTable()
+            await userStore.getUserInfoByToken(true)
+        }
+    } finally {
+        refreshing.value = false
     }
 }
 
-// 更新权限, 防抖 100 毫秒内多次点击只执行一次
-const updatePermission = debounce(100, async () => {
-    const updateRolesRequest: UpdateRolesRequest = buildUpdateRolesRequest(rolesList.value, permissionsData.value)
-    const currentRoles = permissionRoleStore.getSystemRoles.roles ?? []
+async function retryRefresh() {
+    if (hasUpdateRolesChanges(buildUpdateRolesRequest(rolesList.value, permissionsData.value), rolesList.value)) {
+        const discard = await ElMessageBox.confirm("重新加载会放弃未保存的权限修改。是否继续？", "重新加载权限", {
+            type: "warning",
+            confirmButtonText: "放弃修改并加载",
+            cancelButtonText: "保留草稿",
+        }).then(
+            () => true,
+            () => false,
+        )
+        if (!discard) return
+    }
+    await refreshPage()
+}
 
-    if (!hasUpdateRolesChanges(updateRolesRequest, currentRoles)) {
+// 比较和提交都使用同一份草稿基线. 其他组件刷新全局 store 时不得悄悄换成新版本.
+async function updatePermission() {
+    if (!editable.value) return
+    const req = buildUpdateRolesRequest(rolesList.value, permissionsData.value)
+    if (!hasUpdateRolesChanges(req, rolesList.value)) {
         MessageUtil.warning("当前权限未修改，无需更新")
         return
     }
-
-    // 更新角色权限 api
-    const res = await updateRolesAPI(updateRolesRequest)
-    if (res.data.code === ResponseCode.UpdateRoleSuccess) {
-        // 强制刷新, 注意先后顺序
-        await refreshPage()
-        await userStore.getUserInfoByToken(true)
-        MessageUtil.success(res.data.msg, 3000)
-    } else {
-        MessageUtil.warning(res.data.msg, 6000)
+    if (version) req.version = version
+    submitting.value = true
+    try {
+        const { data } = await updateRolesAPI(req)
+        if (data.code === ResponseCode.UpdateRoleSuccess) {
+            MessageUtil.success(data.msg, 3000)
+            await refreshPage()
+        } else {
+            if (data.code === ResponseCode.RoleCachePending) permissionRoleStore.refreshFailed = true
+            conflict.value = data.code === ResponseCode.RoleVersionConflict
+            MessageUtil.warning(data.msg, 6000)
+        }
+    } catch {
+        MessageUtil.error("更新结果未知，请刷新权限后确认。")
+        permissionRoleStore.refreshFailed = true
+    } finally {
+        submitting.value = false
     }
-})
-
-// 刷新页面函数
-const refreshPage = async () => {
-    await permissionRoleStore.update(true)
-    getPermissions()
-    initPermissionTable()
 }
 
-// 组件挂载前获取权限列表并初始化权限表格
 onBeforeMount(() => {
-    getPermissions()
-    initPermissionTable()
+    if (permissionRoleStore.getIsLoaded) initPermissionTable()
+    else if (!permissionRoleStore.refreshFailed) void refreshPage()
 })
 </script>
 <style scoped lang="scss">

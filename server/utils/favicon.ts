@@ -85,8 +85,8 @@ export async function syncFaviconMirror(apiBase: string, publicBaseUrl = ""): Pr
         return { ok: false, action: "failed", reason: `app-option-fetch-failed: ${err instanceof Error ? err.message : String(err)}` }
     }
 
-    // 未配置 favicon: 删除镜像(不存在时也视为成功, 幂等)
-    if (!faviconValue.trim()) {
+    // 仅明确清空时删除镜像。全空白等无效地址走校验失败分支并保留原文件。
+    if (faviconValue === "") {
         await fs.rm(mirrorPath, { force: true })
         return { ok: true, action: "removed" }
     }

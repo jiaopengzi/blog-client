@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 权限角色类型定义
+ * Description : 权限矩阵和配额类型定义
  */
 
 import type { UpsertPermissionRoleRequest } from "@/api/permissionRole/upsertPermissionRole"
@@ -13,7 +13,6 @@ export interface Role {
     role_name: string // 角色名称
     permission_names: PermissionNames[] // 权限名称数组
     description: string // 角色描述
-    allSelected?: boolean // 是否全选, 可选属性
 }
 
 // 权限名+角色名对应的权限状态

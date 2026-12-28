@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 收藏
+ * Description : 收藏列表与分页
 -->
 <template>
     <section>
@@ -24,7 +24,7 @@
 import { reactive } from "vue"
 
 import { postStarGetOwnAPI, type PostStarRes } from "@/api/post/starGetOwn"
-import type { PaginationRequest } from "@/api/request"
+import type { PaginationWithoutKeyWord } from "@/api/request"
 import { ResponseCode } from "@/api/response"
 import type { TableColumn } from "@/components/common/base-table"
 import BaseTable from "@/components/common/base-table/index.vue"
@@ -43,11 +43,11 @@ useHead({
 
 const cols: TableColumn[] = generateColsUserInfoFavorite()
 
-const queryParams: PaginationRequest = reactive({} as PaginationRequest)
+const queryParams: PaginationWithoutKeyWord = reactive({} as PaginationWithoutKeyWord)
 
-const numberKeys: NumberKeys<PaginationRequest>[] = ["current_page", "page_size"]
+const numberKeys: NumberKeys<PaginationWithoutKeyWord>[] = ["current_page", "page_size"]
 
-const { pagination, updateCurrentPage, updatePageSize, editItemUpdateDialogVisible } = useBaseTable<PostStarRes, PaginationRequest, never>({
+const { pagination, updateCurrentPage, updatePageSize, editItemUpdateDialogVisible } = useBaseTable<PostStarRes, PaginationWithoutKeyWord, never>({
     routeName: RouteNames.UserInfo,
     viewAPI: postStarGetOwnAPI,
     viewResCode: ResponseCode.PostStarGetOwnSuccess,

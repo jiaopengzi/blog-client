@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 计费中心通知阈值设置表单
+ * Description : 计费中心通知阈值设置表单, 按分校验启用阈值
 -->
 
 <template>
@@ -24,7 +24,7 @@
                     class="amount-input"
                     v-model="form.notify_threshold"
                     placeholder="余额低于此值时发送通知"
-                    :precision="0"
+                    :precision="2"
                     :step="1"
                     :min="0"
                     :max="200"
@@ -88,8 +88,8 @@ const rules = reactive<FormRules>({
                         callback(new Error("请输入通知阈值"))
                     } else {
                         const num = Number(value)
-                        if (isNaN(num) || num < 0) {
-                            callback(new Error("阈值不能为负数"))
+                        if (!Number.isFinite(num) || num < 0.01) {
+                            callback(new Error("启用通知时阈值至少为 0.01 元"))
                         } else {
                             callback()
                         }
@@ -110,11 +110,11 @@ const submitting = ref(false)
  * 金额单位为元, 提交时转换为分字符串
  */
 const handleSubmit = debounce(300, async () => {
+    if (submitting.value) return
     const valid = await formRef.value?.validate().catch(() => false)
     if (!valid) return
 
-    const thresholdInYuan = form.notify_threshold
-    if (thresholdInYuan === null) return
+    const thresholdInYuan = form.notify_threshold ?? 0
 
     submitting.value = true
     try {

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 用户信息与跨标签账号切换时的身份隔离
+ * Description : 用户信息与跨标签账号切换时的身份隔离, 权限快照失败时保留已验证身份
  */
 
 import { acceptHMRUpdate, defineStore } from "pinia"
@@ -360,8 +360,8 @@ async function apiGetUserInfoByToken(accessToken: string): Promise<UserInfoStore
         const permissionRoleStore = usePermissionRoleStore()
         const dataRole = permissionRoleStore.getSystemRoles
 
-        // 判断是否获取成功
-        if (resUser.data.code === ResponseCode.UserGetInfoSuccess && dataRole.roles?.length > 0) {
+        // 身份由本人信息接口确认. 首次权限读取失败时保留会话, 权限集合保持为空, 由后台提供重试入口.
+        if (resUser.data.code === ResponseCode.UserGetInfoSuccess && (dataRole.roles?.length > 0 || permissionRoleStore.refreshFailed)) {
             const meta = dataUser.user_meta.find((item) => item.meta_key === "role_name")
             const roleName = meta ? meta.meta_value : void 0
 

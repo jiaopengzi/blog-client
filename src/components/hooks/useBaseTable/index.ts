@@ -3,14 +3,14 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 基础表格钩子
+ * Description : 表格分页时序保护与统一批量删除
  */
 
 import { onBeforeMount, type Reactive, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 
 import type { StreamsStatusRes } from "@/api/helper/getStreamIDsStatus"
-import type { PaginationRequest, QueryParamsOptions } from "@/api/request"
+import type { DeleteRowsRequest, PaginationRequest, QueryParamsOptions } from "@/api/request"
 import { getEmptyPagination, handleResErr, type Pagination, type Res, ResponseCode, type ResPromise } from "@/api/response"
 import type { TableImg } from "@/components/common"
 import { type FormatTableData, formatTableData, type TableData } from "@/components/common/base-table"
@@ -30,12 +30,12 @@ export interface Options<T> extends QueryParamsOptions<T> {
 }
 
 // 基础表格钩子选项
-export interface BaseTableOptions<T extends FormatTableData, K extends PaginationRequest, Q> {
+export interface BaseTableOptions<T extends FormatTableData, K extends PaginationRequest, Q extends DeleteRowsRequest> {
     routeName: string // 路由名称
     viewAPI: (params: K) => ResPromise<Res<Pagination<T>>> // 获取数据的 API
     viewResCode: ResponseCode // 获取数据的响应码
     queryParams: Reactive<K> // 查询参数
-    deleteAPI?: (params: Q) => ResPromise<Res<StreamsStatusRes | void>> // 删除数据的 API
+    deleteAPI?: (params: Q | DeleteRowsRequest) => ResPromise<Res<StreamsStatusRes | void>> // 删除数据的 API
     deleteResCode?: ResponseCode // 删除数据的响应码
     options?: Options<K> // 可选参数
 }
@@ -44,7 +44,7 @@ export interface BaseTableOptions<T extends FormatTableData, K extends Paginatio
  * @description: 基础表格钩子
  * @param ctx 上下文对象, 包含路由名称, 获取数据的 API, 响应码, 查询参数, 删除 API 和可选参数等
  */
-export function useBaseTable<T extends FormatTableData, K extends PaginationRequest, Q>(ctx: BaseTableOptions<T, K, Q>) {
+export function useBaseTable<T extends FormatTableData, K extends PaginationRequest, Q extends DeleteRowsRequest>(ctx: BaseTableOptions<T, K, Q>) {
     let isInit = false // 是否初始化
     const { routeName, viewAPI, viewResCode, queryParams, deleteAPI, deleteResCode, options } = ctx
     const syncRoute = options?.syncRoute !== false
@@ -214,7 +214,7 @@ export function useBaseTable<T extends FormatTableData, K extends PaginationRequ
     }
 
     // 获取分页
-    async function getPaginate(req: K): Promise<Pagination<T>> {
+    async function getPaginate(req: K, isCurrent: () => boolean): Promise<Pagination<T>> {
         // 遍历 options.noRequestKeys 中的参数, 如果 req 中的参数值与其相等则删除该参数, 不参与请求
         for (const key in options?.noRequestKeys) {
             if (key in req && req[key as keyof K] === options.noRequestKeys[key]) {
@@ -224,6 +224,7 @@ export function useBaseTable<T extends FormatTableData, K extends PaginationRequ
 
         // 请求表格数据
         const res = await viewAPI(req)
+        if (!isCurrent()) return getEmptyPagination<T>()
         if (res.data.code === viewResCode) {
             res.data.data.records = res.data.data.records.map((row: T) =>
                 formatTableData(row as T, options?.tableImg?.width, options?.tableImg?.height, options?.tableImg?.imgFit, options?.tableImg?.svgFontSize),
@@ -260,7 +261,7 @@ export function useBaseTable<T extends FormatTableData, K extends PaginationRequ
         // 将 rows 中的 id 组成新的 list
         const ids = rows.flatMap((item) => ("id" in item ? item.id.toString() : []))
 
-        const deleteRequest = { id_list: ids } as Q
+        const deleteRequest: DeleteRowsRequest = { id_list: ids }
 
         // 删除
         const res = await deleteAPI(deleteRequest)
