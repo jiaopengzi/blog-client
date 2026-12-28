@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 状态管理
+ * Description : 页面显示状态, 文章目录高亮与锚点定位请求
  */
 
 import { acceptHMRUpdate, defineStore } from "pinia"
@@ -16,6 +16,7 @@ export interface StatusStore {
     isShowPostDetail: boolean // 是否显示文章详情
     postId: string // 文章 ID
     anchorHash: string // 锚点
+    anchorRequestId: number // 定位请求序号, 区分连续点击同一锚点
     isShowPostList: boolean // 是否显示文章列表
     isShowHomeCarousel: boolean // 是否显示首页轮播图
     isShowHomeAside: boolean // 是否显示首页侧边栏
@@ -53,6 +54,7 @@ function createStatusStore(): StatusStore {
         isShowPostDetail: false, // 默认不显示文章详情
         postId: "", // 文章 ID
         anchorHash: "", // 锚点
+        anchorRequestId: 0,
         isShowPostList: true, // 默认显示文章列表
         isShowHomeCarousel: true, // 默认显示首页轮播图
         isShowHomeAside: true, // 默认显示首页侧边栏
@@ -104,9 +106,14 @@ export const useStatusStore = defineStore("status", {
             this.postId = id
         },
 
-        // 设置锚点
+        /**
+         * setAnchorHash 请求定位文章标题, 同一锚点也允许再次定位.
+         * @param hash - 含 # 的目标锚点, 空串只清除状态.
+         * @returns 状态已同步写入, 不等待页面滚动结束.
+         */
         async setAnchorHash(hash: string): Promise<void> {
             this.anchorHash = hash
+            if (hash) this.anchorRequestId++
         },
 
         // 设置是否显示文章列表

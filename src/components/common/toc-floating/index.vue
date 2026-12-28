@@ -3,42 +3,65 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 右侧浮动目录 (260925-05: 顶部与侧栏顶部等高, 高度不越过 footer; 滚动区四角圆角与面板外框统一)
--->
-
-<!--
- 沉浸层 z-index 1000 遮蔽侧栏目录, 以 1001 级浮层提供折叠/展开导航;
- 去除与 Toc 内部重复的标题行;
- 详情页目录同样由此右侧浮动承载, 不再放侧栏
+ * Description : 文章与沉浸阅读的浮动目录, 标题栏收起操作与折叠偏好
 -->
 
 <template>
-    <div class="toc-floating" :class="{ 'toc-floating--immersive': immersive }">
-        <!-- 展开态: 浮动目录面板 (标题由 Toc 内部的 h2.toc-title 承担, 面板不再重复输出"目录", 260917-01-feedback#2) -->
-        <div v-if="!isCollapsed" class="toc-floating-panel">
-            <button class="toc-floating-close" type="button" aria-label="收起目录" @click="toggleCollapsed">
-                <j-icon name="close" custom-class="toc-floating-close-icon" />
+    <Teleport :to="topicTarget || 'body'" :disabled="!docked">
+        <div
+            class="toc-floating"
+            :class="{ 'toc-floating--immersive': immersive, 'toc-floating--docked': docked }"
+            @keydown.esc="!isCollapsed && toggleCollapsed()"
+        >
+            <Toc
+                v-if="!isCollapsed"
+                class="toc-floating-panel"
+                :headings="tocHtml"
+                :heading-show-current-index="tocHeadingShowCurrentIndex"
+                @heading-clicked="tocHeadingClicked"
+            >
+                <template #action>
+                    <button
+                        ref="closeRef"
+                        class="toc-floating-close"
+                        type="button"
+                        aria-label="收起目录"
+                        aria-expanded="true"
+                        title="收起目录"
+                        @click="toggleCollapsed"
+                    >
+                        <Close aria-hidden="true" />
+                    </button>
+                </template>
+            </Toc>
+            <button
+                v-else
+                ref="triggerRef"
+                class="toc-floating-trigger"
+                type="button"
+                aria-label="展开目录"
+                aria-expanded="false"
+                :aria-description="currentHeadingText"
+                :title="currentHeadingText"
+                @click="toggleCollapsed"
+            >
+                <ListIcon aria-hidden="true" />
+                <span class="toc-floating-current">{{ currentHeadingText }}</span>
+                <ArrowDown aria-hidden="true" />
             </button>
-            <!-- 滚动容器包住整个 Toc (标题随内容同滚): active-marker 绝对定位于 nav 内, 对齐不受滚动影响 -->
-            <div class="toc-floating-body">
-                <Toc :headings="tocHtml" :heading-show-current-index="tocHeadingShowCurrentIndex" @heading-clicked="tocHeadingClicked" />
-            </div>
         </div>
-
-        <!-- 折叠态: 悬浮按钮展示当前章节, 点击展开 -->
-        <button v-else class="toc-floating-trigger" type="button" aria-label="展开目录" @click="toggleCollapsed">
-            <j-icon name="toc" custom-class="toc-floating-trigger-icon" />
-            <span class="toc-floating-current" :title="currentHeadingText">{{ currentHeadingText }}</span>
-        </button>
-    </div>
+    </Teleport>
 </template>
 
 <script lang="ts" setup>
+import { ArrowDown, Close, List as ListIcon } from "@element-plus/icons-vue"
+import { useMediaQuery } from "@vueuse/core"
 import { storeToRefs } from "pinia"
-import { computed, ref } from "vue"
+import { computed, inject, nextTick, ref, useTemplateRef } from "vue"
 
 import Toc from "@/components/editor/components/toc"
 import { useTocNavigation } from "@/components/hooks/useTocNavigation"
+import { TOPIC_TOC_TARGET } from "@/components/layout/aside/post-topic-nav/types"
 import { LocalStorageKey } from "@/stores/local"
 import { useStatusStore } from "@/stores/status"
 
@@ -46,6 +69,12 @@ defineOptions({ name: "TocFloating" })
 
 // immersive: 是否沉浸阅读模式 — 决定落位 (普通详情避开 fixed header; 沉浸层已覆盖 header 可贴近视口顶)
 const { immersive = false } = defineProps<{ immersive?: boolean }>()
+
+// 居中正文 1186px, 右侧留白不足以放下 304px 面板和间隔时, 与专题上下排列.
+// 只移动当前实例, 折叠偏好和高亮在调整窗口及沉浸切换时继续保留.
+const topicTarget = inject(TOPIC_TOC_TARGET, null)
+const compact = useMediaQuery("(max-width: 1870px)")
+const docked = computed(() => !immersive && compact.value && !!topicTarget?.value)
 
 const statusStore = useStatusStore()
 const { tocHtml, tocHeadingShowCurrentIndex } = storeToRefs(statusStore)
@@ -56,6 +85,8 @@ const { tocHeadingClicked } = useTocNavigation()
 // 折叠态为默认 (沉浸阅读以专注为目的, 目录按需展开); 偏好经 localStorage 记忆,
 // 组件随沉浸模式进出卸载/重挂载, 状态经存储延续 (仅客户端挂载, 无 SSR 差异)
 const isCollapsed = ref(readCollapsedPreference())
+const closeRef = useTemplateRef("closeRef")
+const triggerRef = useTemplateRef("triggerRef")
 
 /**
  * readCollapsedPreference 读取浮动目录折叠偏好.
@@ -72,6 +103,8 @@ function readCollapsedPreference(): boolean {
  */
 function toggleCollapsed(): void {
     isCollapsed.value = !isCollapsed.value
+    // 展开/收起会销毁原按钮, 将键盘焦点交给新按钮, 避免 Tab 跳回页首.
+    void nextTick(() => (isCollapsed.value ? triggerRef : closeRef).value?.focus({ preventScroll: true }))
     try {
         localStorage.setItem(LocalStorageKey.TocFloatingCollapsed, String(isCollapsed.value))
     } catch {
@@ -82,50 +115,79 @@ function toggleCollapsed(): void {
 // 当前章节名: 折叠态按钮展示, 索引越界或无数据时回退"目录"
 const currentHeadingText = computed(() => {
     const heading = tocHtml.value[tocHeadingShowCurrentIndex.value]
-    return heading?.text || "目录"
+    return heading ? heading.text.trim() || "未命名标题" : "目录"
 })
 </script>
 
 <style scoped lang="scss">
+@use "@/assets/scss/directory" as directory;
+
 .toc-floating {
     position: fixed;
-    // 260925-05: 顶部与侧栏顶部等高 (header + 面包屑 = 侧栏内容起点), 不再压到面包屑行;
-    // 沉浸层 1000 之上 (web__fullscreen 遮蔽侧栏), 与 immersive-backtop 同级区间, 低于 header(999) 被沉浸层覆盖、低于 el-overlay(2000) 不挡弹窗
+    // 260925-05: 与侧栏顶部等高, 高于沉浸层 (1000), 低于回顶 (1002) 与弹窗.
     top: calc(#{pc.$height-header} + #{pc.$height-breadcrumb});
     right: 24px;
     z-index: 1001;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    --toc-width: 304px;
 
-    // 沉浸模式: header 被沉浸层覆盖, 贴近视口顶部 (与 immersive-backtop 同区间)
+    &.toc-floating--docked {
+        position: static;
+        margin-bottom: 12px;
+        --toc-width: 100%;
+        --toc-limit: clamp(120px, calc((100dvh - #{pc.$height-header} - 80px) * 0.45), 430px);
+
+        .toc-floating-trigger {
+            width: 100%;
+        }
+    }
+
     &.toc-floating--immersive {
         top: 24px;
+        --toc-limit: calc(100dvh - 120px);
     }
 }
 
-// 折叠态悬浮按钮
-.toc-floating-trigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 280px;
-    padding: 6px 12px;
-    border: 1px solid var(--jpz-border-color);
-    border-radius: 5px;
-    background-color: var(--jpz-bg-color);
-    color: var(--jpz-color-primary);
-    font-size: 14px;
-    line-height: 20px;
-    cursor: pointer;
-    box-shadow: var(--jpz-box-shadow-lighter);
+.toc-floating .toc-floating-panel {
+    @include directory.frame;
+    width: var(--toc-width);
+    height: auto;
+    // 260925-05: 常规阅读预留页脚和 UP, 极矮视口至少保留可操作的目录高度.
+    max-height: var(--toc-limit, max(160px, calc(100dvh - #{pc.$height-header} - #{pc.$height-breadcrumb} - #{pc.$height-footer} - 16px)));
+}
 
-    &:hover {
-        color: var(--jpz-color-secondary);
+.toc-floating-close {
+    @include directory.action;
+
+    svg {
+        width: 1em;
+        height: 1em;
     }
+}
 
-    .toc-floating-trigger-icon {
-        flex-shrink: 0;
+.toc-floating-trigger {
+    @include directory.surface;
+    @include directory.frame;
+    @include directory.interactive;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    max-width: var(--toc-width);
+    height: 40px;
+    padding: 0 13px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--directory-ink);
+
+    svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+
+        &:last-child {
+            margin-left: auto;
+            width: 12px;
+            height: 12px;
+        }
     }
 }
 
@@ -133,53 +195,5 @@ const currentHeadingText = computed(() => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-// 展开态浮动面板
-.toc-floating-panel {
-    position: relative;
-    width: 280px;
-    border: 1px solid var(--jpz-border-color);
-    border-radius: 5px;
-    background-color: var(--jpz-bg-color);
-    box-shadow: var(--jpz-box-shadow-lighter);
-}
-
-// 收起按钮悬浮于 Toc 自带标题行的右侧, 不再单列标题行
-.toc-floating-close {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    background: none;
-    cursor: pointer;
-    font-size: 24px;
-    fill: var(--jpz-color-primary);
-
-    &:hover {
-        color: var(--jpz-color-secondary);
-    }
-}
-
-// 整个 Toc 作为滚动内容, 高亮 marker 随内容同滚保持对齐;
-// 右上角收起按钮占位, 避免遮住首个目录条目
-// 260925-05: 面板只落在 main 内容区垂直范围内 — 底部预留 footer 高度(滚到底时 footer 顶 = 视口底 - footer 高),
-// 超长目录不再盖住 footer 与右下角回到顶部按钮 (留 16px 视觉间隙)
-.toc-floating-body {
-    max-height: calc(100vh - #{pc.$height-header} - #{pc.$height-breadcrumb} - #{pc.$height-footer} - 16px);
-    padding-right: 24px;
-    overflow-y: auto;
-    // 260925-05: 滚动容器是内容的实际裁剪盒, 自身不带圆角时目录背景/条目会以直角顶出面板圆角外框;
-    // 取面板圆角 5px 减 1px 边框的同心理想值, 四角与外框圆角视觉统一
-    border-radius: 4px;
-}
-
-// 沉浸模式: footer 被沉浸层覆盖, 无需 footer 预留, 恢复视口级高度上限
-.toc-floating--immersive .toc-floating-body {
-    max-height: calc(100vh - 120px);
 }
 </style>

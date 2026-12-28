@@ -3,10 +3,13 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 专题导航组件类型定义
+ * Description : 专题导航组件类型与标题目录挂载点
  */
 
 import type { InjectionKey, Ref } from "vue"
+
+// 布局只为可见的专题栏提供挂载点, 目录实例及折叠状态仍由详情页管理.
+export const TOPIC_TOC_TARGET: InjectionKey<Readonly<Ref<HTMLElement | null>>> = Symbol("topic-toc-target")
 
 // 排序模式: time 时间正序(后端原始顺序); alpha 字母序(前端按标题本地重排)
 export type TopicNavSortMode = "time" | "alpha"

@@ -1,0 +1,145 @@
+/**
+ * FilePath    : blog-client\src\assets\scss\_directory.scss
+ * Author      : jiaopengzi
+ * Blog        : https://jiaopengzi.com
+ * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
+ * Description : 专题和标题目录共用的面板, 标题栏与交互状态
+ */
+
+// 亮色预设的主色可能偏浅, 小字号文字混入正文色, 标记保留原主题色.
+@mixin surface {
+    --directory-ink: color-mix(in srgb, var(--jpz-color-primary) 52%, var(--jpz-text-color-primary));
+    --directory-text: color-mix(in srgb, var(--jpz-text-color-regular) 65%, var(--jpz-text-color-primary));
+    --directory-selected: color-mix(in srgb, var(--jpz-color-primary) 9%, var(--jpz-bg-color));
+    --directory-hover: color-mix(in srgb, var(--jpz-color-primary) 5%, var(--jpz-bg-color));
+    --scrollbar-y-width: 6px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--jpz-bg-color);
+    color: var(--directory-text);
+
+    // 日间预设以蓝灰为底, 常规文字与底色接近, 小字改用同一预设更深的主色.
+    html[data-theme="tokyonight-day"] & {
+        --directory-text: color-mix(in srgb, var(--jpz-color-primary) 75%, var(--jpz-text-color-regular));
+        --directory-ink: var(--jpz-color-primary);
+    }
+}
+
+@mixin frame {
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--jpz-border-color);
+    border-radius: 10px;
+    box-shadow: var(--jpz-box-shadow-lighter);
+}
+
+@mixin header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    box-sizing: border-box;
+    min-height: 52px;
+    padding: 10px 12px 10px 16px;
+    border-bottom: 1px solid var(--jpz-border-color-lighter);
+    color: var(--jpz-text-color-primary);
+
+    > svg {
+        flex: none;
+        width: 19px;
+        height: 19px;
+        color: var(--directory-ink);
+    }
+
+    > h2 {
+        min-width: 0;
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+
+    > span {
+        flex: none;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--directory-text);
+    }
+}
+
+@mixin interactive {
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+        color: var(--directory-ink);
+        background-color: var(--directory-hover);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--directory-ink);
+        outline-offset: -2px;
+    }
+}
+
+@mixin action {
+    @include interactive;
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 6px;
+    padding: 0;
+    background: transparent;
+    color: var(--directory-text);
+    font: inherit;
+    font-size: 17px;
+    fill: currentColor;
+}
+
+@mixin row {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.55;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+@mixin selected {
+    color: var(--directory-ink);
+    background-color: var(--directory-selected);
+    font-weight: 600;
+}
+
+// 常规标题整行换行, 短尾行尽量均衡. 极长标题在有鼠标时限制高度并通过 title 提供全文.
+// 触摸设备没有悬停, 键盘聚焦也应能原地读全, 不截断正文字符串.
+@mixin label {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+
+    @media (hover: hover) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+
+        :focus-visible > & {
+            -webkit-line-clamp: unset;
+        }
+    }
+}

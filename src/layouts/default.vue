@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 根级默认布局 (阶段 4 终版: header/侧栏/footer 常驻, 页面仅提供内容; 侧栏客户端按设备加载; 260925-05: UP 回顶 z 抬至浮动目录之上且沉浸时隐藏)
+ * Description : 默认布局, 常驻页头侧栏与页脚, 协调专题和文章目录的可用空间与回顶层级
 -->
 
 <!--
@@ -28,7 +28,11 @@
                 </el-main>
 
                 <!-- 侧栏仅在水合后按真实窗口类型加载, 避免 SSR 默认 PC 为 PAD/PHONE 请求不可见数据. -->
-                <LayoutAside v-if="isAsideClientReady" />
+                <LayoutAside v-if="isAsideClientReady">
+                    <template #topic-toc>
+                        <div ref="topicTocTarget" class="topic-toc-target"></div>
+                    </template>
+                </LayoutAside>
             </el-container>
         </div>
 
@@ -42,10 +46,11 @@
 
 <script setup lang="ts">
 import { storeToRefs } from "pinia"
-import { onMounted, ref } from "vue"
+import { onMounted, provide, ref, useTemplateRef } from "vue"
 
 import JBreadcrumb from "@/components/common/breadcrumb"
 import LayoutAside from "@/components/layout/aside/layout-aside.vue"
+import { TOPIC_TOC_TARGET } from "@/components/layout/aside/post-topic-nav/types"
 import LayoutFooter from "@/components/layout/footer"
 import LayoutHeader from "@/components/layout/header"
 import { useSiteOptions } from "@/composables/useSiteOptions"
@@ -59,6 +64,7 @@ await useSiteOptions()
 const statusStore = useStatusStore()
 const { isShowSearch } = storeToRefs(statusStore)
 const isAsideClientReady = ref(false)
+provide(TOPIC_TOC_TARGET, useTemplateRef("topicTocTarget"))
 
 onMounted(() => {
     isAsideClientReady.value = true
@@ -101,6 +107,17 @@ onMounted(() => {
     .container-main {
         display: flex;
         align-items: flex-start;
+    }
+
+    .topic-toc-target {
+        flex: none;
+    }
+
+    // 窄桌面的 UP 原位会挡住专题链接, 移到侧栏底部预留的位置.
+    @media (max-width: 1366px) {
+        .page:has(.topic-nav-card) + .backtop-container {
+            bottom: 12px !important;
+        }
     }
 
     .el-main {

@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 文章详情 
+ * Description : 文章详情, 目录重复点击定位与滚动跟随
 -->
 
 <!--
@@ -159,6 +159,7 @@ import HtmlPreview from "@/components/editor/components/preview/index.vue"
 import { usePreview } from "@/components/editor/hooks/usePreview"
 import { useAppLoadingIndicator } from "@/composables/useAppLoadingIndicator"
 import { usePostDetail } from "@/components/hooks/usePostDetail"
+import { watchTocNavigation } from "@/components/hooks/useTocNavigation"
 import { useWebFullscreen } from "@/components/hooks/useWebFullscreen"
 import { DeviceType, useDeviceStore } from "@/stores/device"
 import { LocalStorageKey } from "@/stores/local"
@@ -389,7 +390,7 @@ const decodeRouteHashAnchor = (hash: string): string => {
 
 /**
  * @description: 按当前路由 hash 滚动到对应标题并同步目录高亮 (复刻 SPA: 带 #锚点 访问时先渲染再定位).
- * @remarks 仅服务非程序来源的 hash 变化 (直链/刷新/浏览器前进后退); 目录点击的滚动由 anchorHash watch 驱动.
+ * @remarks 仅服务非程序来源的 hash 变化 (直链/刷新/浏览器前进后退); 目录点击的滚动由 watchTocNavigation 驱动.
  * 入口先清场 (260917-01-feedback#2), 保证快速连续的前进/后退不会残留旧目标的校正定时器.
  * @returns 无返回值.
  */
@@ -722,22 +723,19 @@ watch(
 // 此前点击同时触发 hook 直滚 + 本 watch 直滚 + route.hash watch 校正滚动三路滚动,
 // 快速连续点击时旧定时器滚回过期锚点, 页面来回抖动
 // 260917-01-feedback#3: 导航进行中不再响应 — 此时写 URL 的 router.replace 会抢占取消进行中的导航
-watch(
-    () => anchorHash.value,
-    (newVal) => {
-        if (!newVal || isRouteNavigationInFlight) return
+watchTocNavigation((hash) => {
+    if (isRouteNavigationInFlight) return
 
-        cancelHashPositioning()
-        syncHashProgrammatic(newVal)
-        openHashPositioningWindow()
+    cancelHashPositioning()
+    syncHashProgrammatic(hash)
+    openHashPositioningWindow()
 
-        const anchor = decodeRouteHashAnchor(newVal)
-        const target = document.getElementById(anchor)
-        if (target) {
-            target.scrollIntoView({ behavior: "smooth", block: "start" })
-        }
-    },
-)
+    const anchor = decodeRouteHashAnchor(hash)
+    const target = document.getElementById(anchor)
+    if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+})
 
 /**
  * @description: 处理上一篇, 下一篇文章切换, 与列表点击进入详情保持一致, 在切换入口处直接回到页面顶部.

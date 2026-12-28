@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 编辑器, 区分 Markdown 导入时的本地存储和文章上传, 仅对网络和站内图片提示加载失败
+ * Description : 编辑器, 按设备布局目录与编辑区, 区分 Markdown 本地导入和文章上传
 -->
 
 <template>
@@ -44,13 +44,13 @@
             :style="mdContainerStyle"
         >
             <!-- 导航栏 -->
-            <div class="md-toc md-container-item" v-show="state.tocShow">
+            <div class="md-toc md-container-item" v-show="showToc">
                 <EditorToc :headings="visibleTocHeadings" :heading-show-current-index="visibleHeadingShowCurrentIndex" @heading-clicked="tocHeadingClicked" />
             </div>
 
             <!-- 分隔条 -->
             <EditorResizeHandle
-                v-if="state.tocShow && (state.editorShow || state.previewShow) && isPaneResizeEnabled"
+                v-if="showToc && (state.editorShow || state.previewShow) && isPaneResizeEnabled"
                 :is-dragging="activeResize !== null"
                 :label="state.editorShow ? '调整目录与编辑区宽度' : '调整目录与预览区宽度'"
                 @resize-start="startPaneResize($event, 'toc', state.editorShow ? 'editor' : 'preview')"
@@ -245,13 +245,15 @@ const localPrice = computed(() => price)
 const settingsDialogVisible = ref(false)
 const settingsDialogCommand = ref<CommandsKey | null>(null)
 const isPaneResizeEnabled = computed(() => device.value !== DeviceType.PHONE)
+// 手机工具栏没有目录开关, 不让桌面偏好挤占手机编辑区, 返回桌面仍保留原选择.
+const showToc = computed(() => state.tocShow && device.value !== DeviceType.PHONE)
 const mergedToolbarBtns = computed<EditorToolbarButton[]>(() => {
     return mergeEditorToolbarButtons(toolbarBtns.value, externalToolbarButtons)
 })
 const visiblePanes = computed<EditorPaneName[]>(() => {
     const panes: EditorPaneName[] = []
 
-    if (state.tocShow) {
+    if (showToc.value) {
         panes.push("toc")
     }
     if (state.editorShow) {
@@ -348,11 +350,25 @@ const startPaneResize = (event: PointerEvent, leftPane: EditorPaneName, rightPan
         return
     }
 
+    // 窗口变窄时目录可能被 grid 的最小宽度撑开, 缓存比例不再等于实际列宽.
+    // 仅在按下时读取一次实际布局, 保留可见栏比例总和, 不影响隐藏栏的偏好.
+    const initialRatios = { ...paneRatios.value }
+    const container = mdContainerRef.value
+    if (showToc.value && container) {
+        const panes = visiblePanes.value
+        const ratioSum = panes.reduce((sum, pane) => sum + initialRatios[pane], 0)
+        const width = container.clientWidth - (panes.length - 1) * DEFAULT_EDITOR_PANE_HANDLE_WIDTH
+        for (const pane of panes) {
+            const actual = container.querySelector<HTMLElement>(`:scope > .md-${pane}`)?.getBoundingClientRect().width
+            if (actual && width > 0) initialRatios[pane] = (actual / width) * ratioSum
+        }
+    }
+
     activeResize.value = {
         startX: event.clientX,
         leftPane,
         rightPane,
-        initialRatios: { ...paneRatios.value },
+        initialRatios,
     }
     syncPaneResizeInteraction(true)
     window.addEventListener("pointermove", handlePaneResize)
@@ -593,7 +609,7 @@ defineExpose({
         }
 
         .md-toc {
-            overflow: auto;
+            overflow: hidden;
         }
 
         .md-editor {

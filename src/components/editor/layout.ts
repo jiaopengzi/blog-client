@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 编辑器三栏布局比例的存储与拖拽计算
+ * Description : 编辑器三栏比例持久化, 目录最小宽度与拖拽计算
  */
 
 import { LocalStorageKey } from "@/stores/local"
@@ -122,7 +122,7 @@ export function isDefaultEditorPaneRatios(ratios: EditorPaneRatios): boolean {
 }
 
 /**
- * 根据当前可见栏位生成 grid 模板字符串
+ * 根据当前可见栏位生成 grid 模板字符串, 恢复跨设备比例时保留目录可读宽度.
  * @param visiblePanes - 当前可见的栏位顺序
  * @param ratios - 三栏布局比例
  * @param handleWidthPx - 拖拽分隔条宽度
@@ -141,7 +141,9 @@ export function buildEditorGridTemplate(
     const tracks: string[] = []
 
     visiblePanes.forEach((pane, index) => {
-        tracks.push(`minmax(0, ${normalized[pane]}fr)`)
+        // 目录按拖拽下限兜底, 容器更窄时最多占三分之一, 给编辑区和预览留出空间.
+        const minWidth = pane === "toc" ? `min(${DEFAULT_MIN_PANE_WIDTHS.toc}px, 33%)` : "0"
+        tracks.push(`minmax(${minWidth}, ${normalized[pane]}fr)`)
         if (handleWidthPx > 0 && index < visiblePanes.length - 1) {
             tracks.push(`${handleWidthPx}px`)
         }

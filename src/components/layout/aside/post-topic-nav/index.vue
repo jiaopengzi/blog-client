@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 专题导航卡片 (专题文章详情页独占右侧栏, bf-260924-01)
+ * Description : 专题导航, 文章去重计数, 独立滚动与分组排序
 -->
 
 <!--
@@ -23,29 +23,34 @@
 -->
 
 <template>
-    <div v-if="navData" ref="cardRef" class="topic-nav-card">
+    <nav v-if="navData" ref="cardRef" class="topic-nav-card" aria-label="专题导航">
         <div class="topic-nav-head">
-            <h2 class="topic-nav-title"><j-icon :name="IconKeys.Toc" custom-class="topic-nav-icon" />{{ navData.root_category.name }}</h2>
+            <Reading aria-hidden="true" />
+            <h2 class="topic-nav-title" :title="topicName">{{ topicName }}</h2>
+            <span class="topic-nav-count">{{ postCount }} 篇</span>
             <el-tooltip :content="sortTooltip" placement="top" :show-after="300">
                 <button class="topic-nav-sort" type="button" :aria-label="sortTooltip" @click="toggleSort">
-                    <j-icon v-if="sortMode === TOPIC_NAV_SORT_TIME" :name="IconKeys.Time" custom-class="topic-nav-sort-icon" />
+                    <Clock v-if="sortMode === TOPIC_NAV_SORT_TIME" aria-hidden="true" />
                     <span v-else class="topic-nav-sort-alpha">A-Z</span>
                 </button>
             </el-tooltip>
         </div>
-
-        <PostTopicNavNode :category="displayRoot" :level="0" :current-post-id="postId" :current-chain-ids="currentChainIds" />
-    </div>
+        <div ref="bodyRef" class="topic-nav-body">
+            <PostTopicNavNode :category="displayRoot" :level="0" :current-post-id="postId" :current-chain-ids="currentChainIds" />
+        </div>
+    </nav>
 </template>
 
 <script setup lang="ts">
+import { Clock, Reading } from "@element-plus/icons-vue"
+import { useResizeObserver } from "@vueuse/core"
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from "vue"
 
 import { type PostTopicNav, type PostTopicNavCategory, viewTopicNavAPI } from "@/api/post/topicNav"
 import { ResponseCode } from "@/api/response"
-import { IconKeys } from "@/components/common/icons"
-import { useUserStore } from "@/stores/user"
 import { LocalStorageKey } from "@/stores/local"
+import { useUserStore } from "@/stores/user"
+import { revealListItem } from "@/utils/scrollTo"
 
 import PostTopicNavNode from "./node.vue"
 import { POST_TOPIC_NAV_DATA_KEY, TOPIC_NAV_EXPAND_KEY, TOPIC_NAV_ROOT_PARENT, TOPIC_NAV_SORT_ALPHA, TOPIC_NAV_SORT_TIME, type TopicNavSortMode } from "./types"
@@ -128,6 +133,13 @@ const { data: navData } = await useAsyncData<PostTopicNav | null | undefined>(
     { watch: [postId], immediate: true },
 )
 
+const topicName = computed(() => navData.value?.root_category.name.trim() || "未命名专题")
+// 同一篇文章可能属于多个分组, 计数与分组展开和组内排序无关.
+const postCount = computed(() => {
+    const root = navData.value?.root_category
+    return root ? collectTreePostIds(root, new Set()).size : 0
+})
+
 // ---------- 手风琴展开状态 (第1轮反馈#2) ----------
 // 展开表: 父分组 key → 该层当前展开的子分组 id; 同父覆盖写入天然形成同级互斥, 嵌套各层独立成对
 const expandedByParent = ref<Record<string, string>>({})
@@ -191,7 +203,7 @@ const currentChainIds = computed<ReadonlySet<string>>(() => {
 // SSR 与水合首帧恒为时间序 (双端一致), onMounted 后按 localStorage 偏好校准 (后续翻转为纯客户端响应式更新, 无水合风险)
 const sortMode = ref<TopicNavSortMode>(TOPIC_NAV_SORT_TIME)
 
-const sortTooltip = computed(() => (sortMode.value === TOPIC_NAV_SORT_TIME ? "按发布时间排序, 点击切换为字母排序" : "按字母排序, 点击切换为发布时间排序"))
+const sortTooltip = computed(() => (sortMode.value === TOPIC_NAV_SORT_TIME ? "按发布时间排序，点击切换为字母排序" : "按字母排序，点击切换为发布时间排序"))
 
 // sortTopicNavCategoryPosts 字母序下按组内文章标题重排, 返回新节点 (不改动后端原数组, 切回时间序直接复用原树).
 // 分组顺序 (children 顺序) 恒保持后端 order, 不参与字母序切换.
@@ -218,6 +230,7 @@ const toggleSort = () => {
 
 // ---------- 当前文章定位 ----------
 const cardRef = useTemplateRef<HTMLElement | null>("cardRef")
+const bodyRef = useTemplateRef("bodyRef")
 
 // locateCurrent 滚动定位当前文章条目 (挂载/文章切换/排序切换/登录复拉后调用), 不改变用户横向滚动位置
 const locateCurrent = async () => {
@@ -225,6 +238,10 @@ const locateCurrent = async () => {
     const current = cardRef.value?.querySelector<HTMLElement>(".topic-nav-post.is-current")
     current?.scrollIntoView({ block: "nearest", behavior: "instant" })
 }
+
+// async setup 的首轮 watch 可能早于侧栏可见. 初次获得尺寸和两栏改为上下排列时,
+// 仅在列表溢出且当前文章被裁切时调整列表, 不把正文一起拉回侧栏位置.
+useResizeObserver(bodyRef, () => revealListItem(bodyRef.value, ".topic-nav-post.is-current"))
 
 // 文章切换 (树复用高亮随动) 与数据更新 (登录复拉) 后: 重算展开链 + 重新定位
 watch(
@@ -303,84 +320,49 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
-// 独占布局 (D1): 吸顶 + 视口限高 + 内部滚动, 全高侧栏形态
+@use "@/assets/scss/directory" as directory;
+
+// 把标题栏留在滚动区外, 排序和切文定位时不会挡住当前文章.
 .topic-nav-card {
-    position: sticky;
-    top: calc(#{pc.$height-header} + 16px);
-    max-height: calc(100vh - #{pc.$height-header} - 32px);
-    overflow-y: auto;
-    border: 1px solid var(--jpz-border-color);
-    background-color: var(--jpz-bg-color);
-    border-radius: 5px;
+    @include directory.surface;
+    @include directory.frame;
 }
 
 .topic-nav-head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 10px 8px;
-    background-color: var(--jpz-bg-color);
-    border-bottom: 1px solid var(--jpz-border-color-lighter);
+    @include directory.header;
 }
 
 .topic-nav-title {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--jpz-text-color-primary);
-}
+    // 专题名称过长时留出列表和排序按钮空间, 悬停可读完整标题.
+    text-wrap: balance;
+    overflow: auto;
+    max-height: 2.9em;
 
-.topic-nav-icon {
-    font-size: 20px;
-    margin-right: 5px;
-    flex-shrink: 0;
-    fill: var(--jpz-color-secondary);
-}
-
-// 排序切换按钮 (icon 双态: 时钟 = 时间序, A-Z = 字母序)
-.topic-nav-sort {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 5px;
-    background-color: transparent;
-    color: var(--jpz-color-secondary);
-    cursor: pointer;
-    transition:
-        background-color 0.2s ease,
-        color 0.2s ease;
-
-    &:hover {
-        color: var(--jpz-color-primary);
-        background-color: var(--jpz-bg-color-page);
+    @media (hover: hover) {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
     }
 }
 
-.topic-nav-sort-icon {
-    font-size: 18px;
-    fill: currentColor;
+.topic-nav-sort {
+    @include directory.action;
+
+    svg {
+        width: 1em;
+        height: 1em;
+    }
 }
 
 .topic-nav-sort-alpha {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: -0.5px;
-    line-height: 1;
+    font-size: 12px;
+    font-weight: 600;
 }
 
-// 树容器贴卡片内边距 (分组缩进由 node 组件自行叠加)
-.topic-nav-card > :deep(.topic-nav-node) {
-    padding: 0 10px 10px;
+.topic-nav-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px;
 }
 </style>

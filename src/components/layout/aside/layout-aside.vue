@@ -3,13 +3,13 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 公用侧栏列表页与文章详情页各自组合使用
+ * Description : 公用侧栏, 专题和标题目录共享吸顶空间
 -->
 
 <!--
  * 补充说明:
  * bf-260903-01 增加登录态校准重拉与非 PC 请求闸门;
- * 侧栏数据 (推荐/热门/标签/归档) 自行拉取; 详情页目录由 TocFloating 右侧浮动承载 (post-detail 挂载), 不在本侧栏渲染
+ * 侧栏数据 (推荐/热门/标签/归档) 自行拉取. 标题目录由 post-detail 挂载, 窄桌面可移入专题栏.
  * 标签 TopN 与月度归档为登录态感知接口 (后端叠加本人私密文章计数), SSR 注水恒为匿名口径, 水合后需按登录态校准
  * 260917-01-feedback#3 目录移出侧栏改右侧浮动, 侧栏仅余推荐/热门/标签/归档
  * bf-260924-01 专题导航独占集成 (D1): 文章详情页属专题时渲染 PostTopicNav 并隐藏 4 卡片 (v-show 保持 DOM 稳定),
@@ -21,7 +21,10 @@
 <template>
     <el-aside class="el-aside" v-show="isDesktop && isShowHomeAside && (hasDataHomeAside || isTopicPage)">
         <!-- 专题导航 (bf-260924-01): 文章详情页独占右侧栏, 数据组件内自取, 判定结果经 settled 上抛; 组件单实例跨文章复用 (第1轮反馈#3), 不加 :key 重挂载 -->
-        <PostTopicNav v-if="route.name === RouteNames.Post" @settled="handleTopicNavSettled" />
+        <div v-if="route.name === RouteNames.Post" class="topic-stack">
+            <slot v-if="isTopicPage && isDesktop && isShowHomeAside" name="topic-toc" />
+            <PostTopicNav @settled="handleTopicNavSettled" />
+        </div>
 
         <!-- 卡片单元: 短则吸顶, 长则贴底 (高度基准为本单元真实高度); 专题页隐藏 -->
         <div
@@ -358,6 +361,25 @@ watch(
         display: flex;
         flex-direction: column;
         overflow: visible;
+    }
+
+    // 两个目录共享吸顶行程, 随实际内容高度排列并一起让出页脚.
+    .topic-stack {
+        position: sticky;
+        top: calc(#{pc.$height-header} + 16px);
+        display: flex;
+        flex-direction: column;
+        // 初次进入时还没吸顶, 面包屑也占用高度, 按此时的较小可用空间限高.
+        max-height: calc(100dvh - #{pc.$height-header} - #{pc.$height-breadcrumb} - 16px);
+
+        // 宽屏双栏与浮动目录始终对齐, 窄屏共用吸顶容器时保留更多阅读空间.
+        @media (min-width: 1871px) {
+            top: calc(#{pc.$height-header} + #{pc.$height-breadcrumb});
+        }
+
+        @media (max-width: 1366px) {
+            max-height: calc(100dvh - #{pc.$height-header} - #{pc.$height-breadcrumb} - 64px);
+        }
     }
 
     .el-aside-content.is-aside-sticky {

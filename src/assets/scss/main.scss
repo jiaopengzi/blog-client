@@ -3,7 +3,7 @@
  * @Author       : jiaopengzi
  * @Blog         : https://jiaopengzi.com
  * @Copyright    : Copyright (c) 2025 by jiaopengzi, All Rights Reserved. 
- * @Description  : 全局样式与滚动条规则
+ * @Description  : 全局样式与滚动条规则, 编辑器目录由组件自身排版
  */
 
 @use "reset-css"; // live sass compiler 插件使用时注释掉
@@ -353,51 +353,6 @@ header {
 // }
 
 // =====================================全局设置层级 结束
-
-// 目录显示
-.md-toc {
-    background-color: var(--jpz-bg-color);
-
-    h1,
-    h2,
-    h3,
-    h4,
-    h5,
-    h6 {
-        font-weight: 400;
-        font-size: 1em;
-        border: none;
-        display: flex;
-        align-items: center;
-        margin: 0.5em 0;
-        cursor: pointer;
-
-        &:hover {
-            // 显示下划线
-            text-decoration: underline;
-        }
-    }
-
-    h2 {
-        margin-left: 1em;
-    }
-
-    h3 {
-        margin-left: 2em;
-    }
-
-    h4 {
-        margin-left: 3em;
-    }
-
-    h5 {
-        margin-left: 4em;
-    }
-
-    h6 {
-        margin-left: 5em;
-    }
-}
 
 .md-toc-fs {
     background-color: var(--jpz-bg-color);

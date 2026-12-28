@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : markdownRenderer 同构管线单测(阶段 4: 段落/锚点/去 H1/alert/XSS/代码高亮/自定义元素白名单/本地图片引用; bugfix 260916-01 补 alert 与 blockquote 共存用例)
+ * Description : Markdown 同构管线单测, 覆盖目录锚点与实际标题的一致性, 去 H1, alert, XSS, 代码与图片渲染
  */
 
 import { describe, expect, it } from "vitest"
@@ -21,6 +21,45 @@ describe("markdownRenderer 同构管线", () => {
     it("2. 锚点：标题自动生成 id 锚点（中文保留）", () => {
         const html = markdownToHtml("## 二级标题", false)
         expect(html).toContain("idx0-二级标题")
+    })
+
+    it("2.1 链接与内嵌属性只影响标题内容, 目录锚点取标题本身的 id", () => {
+        const src = [
+            "# 文章名",
+            "## 序",
+            "## [部署](https://example.com/guide)",
+            '### <span id="nested">示例</span>',
+            '<h4 id="kept" class="note">手工标题</h4>',
+            "## 序",
+        ].join("\n\n")
+        const { html, tocHtml } = renderMarkdownDocument(src, true)
+        const doc = new DOMParser().parseFromString(html, "text/html")
+        const ids = Array.from(doc.querySelectorAll("h2,h3,h4"), (heading) => heading.id)
+        expect(tocHtml.map((heading) => heading.anchor)).toEqual(ids)
+        // 原先没有自动编号的子元素 id 不占用后续标题的序号.
+        expect(ids).toEqual(["idx0-序", "idx1-部署", "idx-extra-0", "kept", "idx2-序"])
+    })
+
+    it("2.2 纯图片与空标题仍有可定位的独立锚点", () => {
+        const src = ["## 序", "## ![](https://example.com/a.png)", "##", "##", "## 结语"].join("\n\n")
+        const { html, tocHtml } = renderMarkdownDocument(src, false)
+        const doc = new DOMParser().parseFromString(html, "text/html")
+        const headings = Array.from(doc.querySelectorAll("h2"))
+        expect(tocHtml.map((heading) => heading.anchor)).toEqual(headings.map((heading) => heading.id))
+        expect(headings).toHaveLength(5)
+        expect(headings.at(-1)?.id).toBe("idx3-结语")
+        tocHtml.forEach(({ anchor }, index) => expect(doc.getElementById(anchor)).toBe(headings[index]))
+    })
+
+    it("2.3 自动链接和空 id 不污染目录, 原有标题链接保持可用", () => {
+        const url = "https://example.com/" + "longpath".repeat(28)
+        const { html, tocHtml } = renderMarkdownDocument(`## ${url}\n\n<h3 id="">空锚点</h3>\n\n## Power BI 实战`, false)
+        const doc = new DOMParser().parseFromString(html, "text/html")
+        expect(doc.querySelector("h2 a")?.textContent).toBe(url)
+        expect(tocHtml[0]!.text).toBe(url)
+        expect(tocHtml[2]!.anchor).toBe("idx1-power-bi-实战")
+        expect(html).not.toContain('id=""')
+        tocHtml.forEach(({ anchor, text }) => expect(doc.getElementById(anchor)?.textContent).toBe(text))
     })
 
     it("3. 去首 H1：isRemoveFirstH1=true 时移除第一个 H1", () => {

@@ -3,26 +3,23 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 右侧浮动目录测试 (260917-01: 折叠/展开与偏好持久化; feedback#3 详情页右侧承载, immersive 落位区分)
+ * Description : 右侧浮动目录测试, 折叠偏好, 键盘焦点与长标题回退
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
 import { describe, expect, it, beforeEach } from "vitest"
-import { defineComponent } from "vue"
 import { createMemoryHistory, createRouter, type Router } from "vue-router"
 
-import TocFloating from "../index.vue"
 import { LocalStorageKey } from "@/stores/local"
 import { useStatusStore } from "@/stores/status"
+
+import TocFloating from "../index.vue"
 
 const tocHtml = [
     { index: 0, level: 1, text: "一级标题", anchor: "h-1" },
     { index: 1, level: 2, text: "二级标题", anchor: "h-2" },
 ]
-
-// j-icon 为全局注册组件 (plugins/directives.ts), 单测以桩替代避免解析告警
-const JIconStub = defineComponent({ name: "JIcon", props: { name: String, customClass: String }, render: () => null })
 
 describe("TocFloating 组件", () => {
     let router: Router
@@ -37,13 +34,13 @@ describe("TocFloating 组件", () => {
         })
         await router.push("/p/123")
         statusStore = useStatusStore()
-        statusStore.tocHtml = [...tocHtml]
+        statusStore.tocHtml = structuredClone(tocHtml)
         statusStore.tocHeadingShowCurrentIndex = 1
     })
 
     const mountFloating = () => {
         return mount(TocFloating, {
-            global: { plugins: [router], components: { "j-icon": JIconStub } },
+            global: { plugins: [router] },
         })
     }
 
@@ -83,6 +80,30 @@ describe("TocFloating 组件", () => {
         expect(wrapper.find(".toc-floating-panel").exists()).toBe(true)
     })
 
+    it("折叠时保留完整长标题, 展开与 Esc 收起后焦点仍在操作按钮上", async () => {
+        const longTitle = "测试长标题".repeat(40)
+        statusStore.tocHtml[1]!.text = longTitle
+        const wrapper = mount(TocFloating, { attachTo: document.body, global: { plugins: [router] } })
+        try {
+            expect(wrapper.get(".toc-floating-trigger").attributes("title")).toBe(longTitle)
+            await wrapper.get(".toc-floating-trigger").trigger("click")
+            await flushPromises()
+            expect(document.activeElement).toBe(wrapper.get(".toc-floating-close").element)
+            expect(wrapper.get(".toc-active").text()).toBe(longTitle)
+            await wrapper.get(".toc-active").trigger("keydown", { key: "Escape" })
+            await flushPromises()
+            expect(document.activeElement).toBe(wrapper.get(".toc-floating-trigger").element)
+            statusStore.tocHtml[1]!.text = "  "
+            await flushPromises()
+            expect(wrapper.get(".toc-floating-current").text()).toBe("未命名标题")
+            statusStore.tocHeadingShowCurrentIndex = -1
+            await flushPromises()
+            expect(wrapper.get(".toc-floating-current").text()).toBe("目录")
+        } finally {
+            wrapper.unmount()
+        }
+    })
+
     it("260917-01-feedback#3: 普通详情模式默认落位避开 header, 沉浸模式贴近视口顶部", async () => {
         // 默认 (immersive=false): 详情页落位, 不带 immersive 类
         const normal = mountFloating()
@@ -92,7 +113,7 @@ describe("TocFloating 组件", () => {
         // 沉浸模式: 带 immersive 类 (header 被沉浸层覆盖, top 贴近视口顶)
         const immersive = mount(TocFloating, {
             props: { immersive: true },
-            global: { plugins: [router], components: { "j-icon": JIconStub } },
+            global: { plugins: [router] },
         })
         await flushPromises()
         expect(immersive.find(".toc-floating").classes()).toContain("toc-floating--immersive")

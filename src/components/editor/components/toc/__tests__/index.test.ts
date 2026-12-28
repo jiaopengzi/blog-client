@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 目录组件测试 (激活项定位及滚动容器隔离)
+ * Description : 标题层级, 空白与长标题, 键盘按钮语义和目录滚动隔离测试
  */
 
 import { mount } from "@vue/test-utils"
@@ -91,84 +91,56 @@ describe("EditorToc 组件", () => {
         expect(wrapper.findAll(".toc-item")[2].classes()).toContain("toc-active")
     })
 
-    it("260925-04: 激活项低于最近滚动容器可视区时只调整该容器 scrollTop, 不触碰页面级滚动", async () => {
-        // 构造带滚动容器的挂载宿主: overflow-y auto + 伪滚动量, 模拟编辑器侧栏 .md-toc / 浮动目录面板
-        const host = document.createElement("div")
-        host.style.overflowY = "auto"
-        document.body.appendChild(host)
-        // happy-dom 无真实布局, 手工伪造容器与条目的几何量
-        Object.defineProperty(host, "scrollHeight", { value: 1000, configurable: true })
-        Object.defineProperty(host, "clientHeight", { value: 300, configurable: true })
-        Object.defineProperty(host, "getBoundingClientRect", {
-            value: () => ({ top: 100, bottom: 400, left: 0, right: 200, width: 200, height: 300, x: 0, y: 100, toJSON: () => ({}) }),
-            configurable: true,
-        })
+    it("从 h2 开始, 跳级和重名条目保留原索引, 空白标题提供可访问名称", async () => {
+        const longText = "部署指南".repeat(40) + "https://example.com/" + "x".repeat(180)
+        const items = ["序", longText, "序", "  "].map((text, index) => ({ index, level: [2, 6, 2, 4][index]!, text, anchor: String(index) }))
+        const wrapper = mount(Toc, { props: { headings: items, headingShowCurrentIndex: -1 } })
 
-        const wrapper = mount(Toc, {
-            props: { headings, headingShowCurrentIndex: 0 },
-            attachTo: host,
-        })
-        await nextTick()
-        await nextTick()
+        expect(wrapper.get(".toc-count").text()).toBe("4 节")
+        expect(wrapper.findAll(".toc-root")).toHaveLength(2)
+        expect(wrapper.find("[aria-current]").exists()).toBe(false)
+        const buttons = wrapper.findAll("button.toc-item")
+        expect(buttons.map((button) => button.text())).toEqual(["序", longText, "序", "未命名标题"])
+        expect(buttons[1].classes()).toContain("h-level-6")
+        await buttons[2].trigger("click")
+        expect(wrapper.emitted("heading-clicked")).toEqual([[2]])
+        expect(wrapper.get('[aria-current="location"]').attributes("data-index")).toBe("2")
 
-        // 挂载即高亮 index 0 时条目尚无伪造几何量 (happy-dom 无布局, rect 为 0), 会把 scrollTop 写成负值;
-        // happy-dom 不按 scrollHeight 钳制, 手工归零后再验证目标场景
-        host.scrollTop = 0
-
-        // 激活条目底边 (410) 低于容器可视区底边 (400), 期望容器向下补滚 10px 使其可见
-        const activeItem = wrapper.findAll(".toc-item")[1]!.element as HTMLElement
-        Object.defineProperty(activeItem, "getBoundingClientRect", {
-            value: () => ({ top: 380, bottom: 410, left: 0, right: 200, width: 200, height: 30, x: 0, y: 380, toJSON: () => ({}) }),
-            configurable: true,
-        })
-
-        await wrapper.setProps({ headingShowCurrentIndex: 1 })
-        await nextTick()
-        await nextTick()
-
-        expect(host.scrollTop).toBe(10)
-        // 页面级滚动容器绝不被连带拖动 (原生 scrollIntoView 会沿祖先链滚动到 document)
-        expect(scrollIntoViewSpy).not.toHaveBeenCalled()
-
-        wrapper.unmount()
-        host.remove()
+        await wrapper.setProps({ headings: [], headingShowCurrentIndex: 2 })
+        expect(wrapper.find(".toc-list").exists()).toBe(false)
+        expect(wrapper.find(".toc-count").exists()).toBe(false)
+        expect(wrapper.get(".toc-empty").text()).toContain("Markdown 标题")
+        await wrapper.setProps({ headings: items, headingShowCurrentIndex: 20 })
+        expect(wrapper.find(".toc-active").exists()).toBe(false)
     })
 
-    it("260925-04: 激活项已在最近滚动容器视野内时不产生多余滚动", async () => {
+    // jsdom 无真实布局, 分别模拟列表滚动区与外层页面. 标题栏不参与滚动.
+    it.each([
+        { top: 380, height: 30, delta: 10, scene: "仅补滚低于底边的部分" },
+        { top: 150, height: 30, delta: 0, scene: "已可见时不滚动" },
+        { top: 80, height: 50, delta: -20, scene: "往上滚时露出多行标题" },
+        { top: 180, height: 380, delta: 80, scene: "单项高于整个列表时优先展示开头" },
+    ])("260925-04: $scene, 不触碰页面级滚动", async ({ top, height, delta }) => {
         const host = document.createElement("div")
         host.style.overflowY = "auto"
         document.body.appendChild(host)
-        Object.defineProperty(host, "scrollHeight", { value: 1000, configurable: true })
-        Object.defineProperty(host, "clientHeight", { value: 300, configurable: true })
-        Object.defineProperty(host, "getBoundingClientRect", {
-            value: () => ({ top: 100, bottom: 400, left: 0, right: 200, width: 200, height: 300, x: 0, y: 100, toJSON: () => ({}) }),
-            configurable: true,
-        })
-
-        const wrapper = mount(Toc, {
-            props: { headings, headingShowCurrentIndex: 0 },
-            attachTo: host,
-        })
-        await nextTick()
+        host.scrollTop = 50
+        const wrapper = mount(Toc, { props: { headings, headingShowCurrentIndex: 0 }, attachTo: host })
         await nextTick()
 
-        // 同上: 抹掉挂载即高亮 (无伪造几何量) 阶段写入的负 scrollTop
-        host.scrollTop = 0
-
-        // 条目完全位于容器可视区内 (top 150 / bottom 180 均落在 100~400), 不应触发滚动
-        const activeItem = wrapper.findAll(".toc-item")[1]!.element as HTMLElement
-        Object.defineProperty(activeItem, "getBoundingClientRect", {
-            value: () => ({ top: 150, bottom: 180, left: 0, right: 200, width: 200, height: 30, x: 0, y: 150, toJSON: () => ({}) }),
-            configurable: true,
-        })
+        const list = wrapper.get(".toc-list").element
+        Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 } })
+        list.scrollTop = 100
+        vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 300))
+        const activeItem = wrapper.findAll(".toc-item")[1].element
+        vi.spyOn(activeItem, "getBoundingClientRect").mockReturnValue(new DOMRect(0, top, 200, height))
 
         await wrapper.setProps({ headingShowCurrentIndex: 1 })
         await nextTick()
-        await nextTick()
 
-        expect(host.scrollTop).toBe(0)
+        expect(list.scrollTop).toBe(100 + delta)
+        expect(host.scrollTop).toBe(50)
         expect(scrollIntoViewSpy).not.toHaveBeenCalled()
-
         wrapper.unmount()
         host.remove()
     })

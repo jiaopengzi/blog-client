@@ -3,207 +3,208 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 目录组件 (260917-01: 激活项自动滚入视野; id 定位改 data-index, 规避正文粘贴同 id 内容的重复 id; 260925-04: 激活项滚入视野改为只滚目录自身滚动容器, 不再连带页面滚动条)
+ * Description : 文章与编辑器共用的分级标题目录, 仅在列表内跟随当前节
 -->
 
 <template>
-    <nav class="toc-nav" ref="tocRef">
-        <h2 class="toc-title">目录</h2>
-        <ul class="toc-list">
-            <!-- 根据 heading.level 动态设置 li 的 class; 260917-01: data-index 取代 id, 正文粘贴含 #toc-N 的内容时不再产生重复 id -->
-            <li
-                v-for="(heading, index) in headings"
-                :key="index"
-                :data-index="index"
-                :class="`h-level-${heading.level} toc-item`"
-                @click="emitHeadingClicked(index)"
-            >
-                {{ heading.text }}
+    <nav class="toc-nav" aria-label="标题目录">
+        <div class="toc-head">
+            <ListIcon aria-hidden="true" />
+            <h2 class="toc-title">目录</h2>
+            <span v-if="headings.length" class="toc-count">{{ headings.length }} 节</span>
+            <slot name="action" />
+        </div>
+        <ul v-if="headings.length" ref="listRef" class="toc-list">
+            <!-- 260917-01: data-index 取代 id, 正文粘贴含 #toc-N 的内容时不再产生重复 id. -->
+            <li v-for="(heading, index) in headings" :key="index">
+                <button
+                    type="button"
+                    class="toc-item"
+                    :class="[`h-level-${heading.level}`, { 'toc-root': heading.level === baseLevel, 'toc-active': index === activeIndex }]"
+                    :style="{ '--depth': heading.level - baseLevel }"
+                    :data-index="index"
+                    :aria-current="index === activeIndex ? 'location' : undefined"
+                    @click="emitHeadingClicked(index)"
+                >
+                    <span class="toc-label" :title="heading.text">{{ heading.text.trim() || "未命名标题" }}</span>
+                </button>
             </li>
         </ul>
-        <div class="active-marker" ref="activeMarkerRef"></div>
+        <p v-else class="toc-empty">添加 Markdown 标题后，这里会显示目录。</p>
     </nav>
 </template>
 
 <script lang="ts" setup>
-import { nextTick, useTemplateRef, watch } from "vue"
+import { List as ListIcon } from "@element-plus/icons-vue"
+import { useResizeObserver } from "@vueuse/core"
+import { computed, ref, useTemplateRef, watch } from "vue"
+
+import { revealListItem } from "@/utils/scrollTo"
 
 import type { TocProps } from "./types"
 
 defineOptions({ name: "EditorToc" })
 
 const { headings, headingShowCurrentIndex } = defineProps<TocProps>()
-
 const emit = defineEmits<{
     (e: "heading-clicked", index: number): void
 }>()
 
-const tocRef = useTemplateRef("tocRef")
-const activeMarkerRef = useTemplateRef("activeMarkerRef")
+const listRef = useTemplateRef("listRef")
+const activeIndex = ref(-1)
+// 文章常从 h2 开始, 不为缺失的上级标题占用左侧空间.
+const baseLevel = computed(() => headings.reduce((level, heading) => Math.min(level, heading.level), 6))
 
-/**
- * resetHeadingHighlight 清理当前目录激活态和 marker 样式
- * @returns 无返回值
- */
-const resetHeadingHighlight = (): void => {
-    if (!tocRef.value || !activeMarkerRef.value) return
+const revealCurrent = () => revealListItem(listRef.value, ".toc-active")
 
-    tocRef.value.querySelectorAll("li").forEach((li) => {
-        li.classList.remove("toc-active")
-    })
-
-    activeMarkerRef.value.style.top = "0px"
-    activeMarkerRef.value.style.height = "0px"
-}
-
-/**
- * scrollActiveItemIntoView 将激活目录项滚入目录自身滚动容器的视野.
- * @remarks bugfix 260925-04: 原生 scrollIntoView({block:"nearest"}) 会遍历全部可滚动的祖先链,
- * admin 写作页的 main.el-main (页面级滚动容器) 也在链上 — 激活项低于其可视区时最右侧页面滚动条被连带拖动,
- * 与用户手动滚动相互拉扯造成来回抖动 (260917-01 注释"不影响页面滚动位置"的判断有误, 实测可拉动页面);
- * 现仅调整最近的滚动容器 (编辑器侧栏 .md-toc / 浮动目录面板 .toc-floating-body), 外层滚动容器一律不动.
- * @param target - 待滚入视野的目录项元素.
- * @returns 无返回值.
- */
-const scrollActiveItemIntoView = (target: HTMLElement): void => {
-    let el: HTMLElement | null = target.parentElement
-    while (el && el !== document.body && el !== document.documentElement) {
-        // overflowY 为 auto/scroll/overlay 且存在实际溢出才视为滚动容器; 阈值 1px 排除子像素取整噪音
-        if (/(auto|scroll|overlay)/.test(window.getComputedStyle(el).overflowY) && el.scrollHeight - el.clientHeight > 1) {
-            const containerRect = el.getBoundingClientRect()
-            const targetRect = target.getBoundingClientRect()
-            if (targetRect.top < containerRect.top) {
-                el.scrollTop -= containerRect.top - targetRect.top
-            } else if (targetRect.bottom > containerRect.bottom) {
-                el.scrollTop += targetRect.bottom - containerRect.bottom
-            }
-            return
-        }
-        el = el.parentElement
-    }
-}
-
-// 点击标题触发事件
-const emitHeadingClicked = (index: number) => {
+function emitHeadingClicked(index: number): void {
+    activeIndex.value = index
     emit("heading-clicked", index)
-
-    highlightHeading(index)
 }
 
-// 高亮标题
-const highlightHeading = (index: number) => {
-    // 确保 tocRef 存在
-    if (!tocRef.value || !activeMarkerRef.value) return
-
-    resetHeadingHighlight()
-
-    // 添加激活状态
-    const target: HTMLElement | null = tocRef.value.querySelector(`[data-index="${index}"]`)
-    if (target) {
-        // 动态计算位置和高度
-        const top = target.offsetTop
-        const height = target.offsetHeight
-
-        // 设置激活标记的位置和高度
-        activeMarkerRef.value.style.top = `${top}px`
-        activeMarkerRef.value.style.height = `${height}px`
-        target.classList.add("toc-active")
-
-        // 260917-01: 目录列表自身可滚动时(侧栏吸顶 max-height / 沉浸浮动面板), 激活项可能被滚出列表视野,
-        // 需滚入视野; 260925-04: 改用 scrollActiveItemIntoView, 只滚目录自身滚动容器, 不连带页面滚动条
-        scrollActiveItemIntoView(target)
-    }
-}
-
-// 监听 headingShowCurrentIndex 的变化, 高亮对应的标题
+// 260917-01: 浮动目录可能在正文滚动后才挂载, 首帧就应显示当前位置.
+// 点击先本地高亮, 正文回写或编辑后以新快照校准. 不按标题文本匹配, 允许重名.
 watch(
     [() => headings, () => headingShowCurrentIndex],
-    async ([newHeadings, newIndex]) => {
-        if (newHeadings.length <= 0 || newIndex < 0 || newIndex >= newHeadings.length) {
-            resetHeadingHighlight()
-            return
-        }
-
-        await nextTick()
-        highlightHeading(newIndex)
+    ([items, index]) => {
+        activeIndex.value = items[index] ? index : -1
     },
-    // 260917-01-feedback#2: immediate 保证晚挂载场景 (沉浸模式浮动目录等) 首帧即高亮当前标题,
-    // 否则 props 已是终态不再变化, watch 永不触发, 面板无高亮无定位
-    { flush: "post", immediate: true }, // 确保在 DOM 更新后执行
+    { immediate: true },
 )
+watch([listRef, activeIndex, () => headings], revealCurrent, { flush: "post" })
+// 拖动分隔条或从隐藏恢复时, 即使索引不变, 前面的标题换行也会改变当前行的位置.
+useResizeObserver(listRef, revealCurrent)
 </script>
 
 <style scoped lang="scss">
-.toc-nav {
-    padding: 0 1em;
-    // 添加不同缩进和样式
-    background-color: var(--jpz-bg-color);
-    border-radius: 5px;
-    position: relative;
+@use "@/assets/scss/directory" as directory;
 
-    .toc-title {
-        font-size: 1.2em;
-        font-weight: 600;
-        color: var(--jpz-color-primary);
-        margin-bottom: 0.5em;
-        padding-top: 0.5em;
+.toc-nav {
+    @include directory.surface;
+    container-type: inline-size;
+    height: 100%;
+}
+
+.toc-head {
+    @include directory.header;
+}
+
+.toc-list {
+    --step: 15px;
+    --axis: 14px;
+    padding: 10px;
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+
+    li {
+        position: relative;
+
+        // 每段只连到相邻标题首行的圆点, 多行标题的续行始终与文字对齐.
+        &::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: var(--axis);
+            width: 1px;
+            background: var(--jpz-border-color);
+        }
+
+        &:first-child::before {
+            top: 18px;
+        }
+
+        &:last-child::before {
+            bottom: auto;
+            height: 18px;
+        }
+
+        &:only-child::before {
+            display: none;
+        }
+    }
+}
+
+.toc-item {
+    @include directory.row;
+    @include directory.interactive;
+    display: block;
+    position: relative;
+    padding-left: calc(var(--axis) + 14px + var(--depth) * var(--step));
+
+    &.toc-root::before,
+    &.toc-active::before {
+        content: "";
+        position: absolute;
+        top: 18px;
+        left: calc(var(--axis) + 0.5px);
+        transform: translate(-50%, -50%);
+        width: 5px;
+        height: 5px;
+        background: var(--jpz-border-color-hover);
+        border-radius: 50%;
     }
 
+    &.toc-root {
+        color: var(--jpz-text-color-primary);
+        font-weight: 500;
+    }
+
+    &:not(.toc-root) {
+        font-size: 13px;
+    }
+
+    &.toc-active {
+        @include directory.selected;
+
+        &::before {
+            width: 8px;
+            height: 8px;
+            background: var(--jpz-color-primary);
+            box-shadow: 0 0 0 4px color-mix(in srgb, var(--jpz-color-primary) 13%, transparent);
+        }
+    }
+}
+
+.toc-label {
+    @include directory.label;
+}
+
+.toc-empty {
+    margin: 0;
+    padding: 20px 16px;
+    font-size: 13px;
+    line-height: 1.7;
+    text-align: center;
+}
+
+// 三栏拖窄后优先保留文字宽度, 不依赖整个浏览器的断点.
+@container (width < 245px) {
     .toc-list {
-        margin: 0;
-        padding: 0;
-        list-style: none; // 去除默认的列表样式
+        --step: 8px;
+        --axis: 10px;
+        padding: 6px;
     }
 
     .toc-item {
-        line-height: 2;
-        color: var(--jpz-color-primary);
-
-        &.toc-active {
-            color: var(--jpz-color-secondary);
-        }
-
-        &:hover {
-            cursor: pointer;
-            color: var(--jpz-color-secondary);
-            text-decoration: underline;
-        }
+        padding-right: 5px;
     }
-    .h-level-1 {
-        margin-left: 0;
+}
+
+@container (width < 175px) {
+    .toc-head {
+        padding: 8px 10px;
+        gap: 5px;
     }
 
-    .h-level-2 {
-        margin-left: 0.5em;
+    .toc-count {
+        display: none;
     }
 
-    .h-level-3 {
-        margin-left: 1em;
-    }
-
-    .h-level-4 {
-        margin-left: 1.5em;
-    }
-
-    .h-level-5 {
-        margin-left: 2em;
-    }
-
-    .h-level-6 {
-        margin-left: 2.5em;
-    }
-
-    .active-marker {
-        position: absolute;
-        top: 0;
-        left: 6px;
-        border-radius: 4px;
-        width: 6px;
-        background-color: var(--jpz-color-secondary);
-        opacity: 0.9;
-        transition:
-            left 0.3s ease-in-out,
-            top 0.3s ease-in-out;
+    .toc-list {
+        --step: 5px;
     }
 }
 </style>

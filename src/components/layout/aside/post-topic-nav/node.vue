@@ -3,11 +3,11 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 专题导航树节点 (Children 递归渲染, 分组手风琴交互, 当前文章链递归 active)
+ * Description : 专题导航树节点, 分组折叠与当前链高亮, 长标题和深层缩进适配
 -->
 
 <template>
-    <div class="topic-nav-node" :class="{ 'topic-nav-node--root': level === 0 }">
+    <div class="topic-nav-node" :style="{ '--level': Math.min(level, 4) }">
         <!-- 分组头: 根节点不渲染 (卡片标题行已承担专题根名称, D5), 子级带序号; 点击折叠/展开; 当前文章链上递归 active -->
         <button
             v-if="level > 0"
@@ -17,9 +17,9 @@
             :aria-expanded="isExpanded"
             @click="toggle"
         >
-            <el-icon class="topic-nav-group-arrow" :class="{ 'is-expanded': isExpanded }"><CaretRight /></el-icon>
+            <ArrowRight class="topic-nav-group-arrow" :class="{ 'is-expanded': isExpanded }" aria-hidden="true" />
             <span class="topic-nav-group-index">{{ index + 1 }}.</span>
-            <span class="topic-nav-group-name">{{ category.name }}</span>
+            <span class="topic-nav-group-name" :title="category.name">{{ category.name.trim() || "未命名分组" }}</span>
         </button>
 
         <!-- 分组直属文章 (可见口径, 时间正序或字母序由父层计算传入的已排序树决定); 根常显, 其余分组仅展开时渲染 -->
@@ -29,10 +29,14 @@
              实例, 每个实例可见即各自预取目标 _payload.json 造成重复请求; 切换文章后原条目恢复链接又会预取
              刚离开的页面 (payload 已在内存); 点击切换本身经 payloadExtraction:"client" 在路由 beforeResolve
              精确拉取目标页 payload 一次, 不依赖预取加速 -->
-        <div v-if="level === 0 || isExpanded" class="topic-nav-posts">
-            <template v-for="post in category.posts ?? []" :key="`${category.id}-${post.id}`">
-                <span v-if="post.id === currentPostId" class="topic-nav-post is-current" aria-current="page">{{ post.post_title }}</span>
-                <NuxtLink v-else class="topic-nav-post" :to="`/p/${post.id}`" :prefetch="false">{{ post.post_title }}</NuxtLink>
+        <div v-if="(level === 0 || isExpanded) && category.posts?.length" class="topic-nav-posts">
+            <template v-for="(post, postIndex) in category.posts" :key="`${category.id}-${post.id}`">
+                <span v-if="post.id === currentPostId" class="topic-nav-post is-current" :data-number="formatNumber(postIndex)" aria-current="page">
+                    <span class="topic-nav-label" :title="post.post_title">{{ post.post_title.trim() || "未命名文章" }}</span>
+                </span>
+                <NuxtLink v-else class="topic-nav-post" :data-number="formatNumber(postIndex)" :to="`/p/${post.id}`" :prefetch="false">
+                    <span class="topic-nav-label" :title="post.post_title">{{ post.post_title.trim() || "未命名文章" }}</span>
+                </NuxtLink>
             </template>
         </div>
 
@@ -53,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { CaretRight } from "@element-plus/icons-vue"
+import { ArrowRight } from "@element-plus/icons-vue"
 import { computed, inject } from "vue"
 
 import type { PostTopicNavCategory } from "@/api/post/topicNav"
@@ -80,6 +84,9 @@ const {
     parentKey?: string // 父分组在展开状态表中的 key (根层子分组为 TOPIC_NAV_ROOT_PARENT, 其余为父分组 id)
 }>()
 
+// 序号独立于文章原始标题, 切换排序时按当前组的显示顺序更新.
+const formatNumber = (postIndex: number) => String(postIndex + 1).padStart(2, "0")
+
 // 手风琴上下文 (index.vue provide): 同父分组下同时仅一个子分组展开
 const expandContext = inject(TOPIC_NAV_EXPAND_KEY)
 
@@ -92,55 +99,36 @@ const isOnCurrentChain = computed(() => currentChainIds?.has(category.id) ?? fal
 </script>
 
 <style scoped lang="scss">
-// 非根节点整体右缩进一级, 嵌套递归自然形成层级缩进
-.topic-nav-node:not(.topic-nav-node--root) {
-    margin-left: 12px;
-}
+@use "@/assets/scss/directory" as directory;
 
-// 分组头: 可点击折叠/展开 (button 复位默认样式, 箭头指示展开态)
+// 各层都以根容器为基准缩进, 深层分组不再逐级挤压可读宽度.
 .topic-nav-group-head {
+    @include directory.row;
+    @include directory.interactive;
     display: flex;
     align-items: baseline;
-    gap: 2px;
-    width: 100%;
-    margin-top: 10px;
-    padding: 0;
-    border: none;
-    background-color: transparent;
-    font-size: 13px;
+    gap: 5px;
+    padding-left: calc(10px + (var(--level) - 1) * 12px);
     font-weight: 600;
-    text-align: left;
-    cursor: pointer;
+    color: var(--jpz-text-color-primary);
 
-    .topic-nav-group-name {
-        color: var(--jpz-text-color-primary);
-        transition: color 0.2s ease;
-    }
-
-    &:hover .topic-nav-group-name {
-        color: var(--jpz-color-primary);
-    }
-
-    // 当前文章所在链 (第2轮反馈#1): 分组头递归保持主题色, 折叠后仍可辨识当前位置
-    // (第3轮反馈#5: 序号 topic-nav-group-index 同随主题色)
+    // 同级分组互斥折叠后, 当前文章的上级仍有可辨识的标记.
     &.is-active {
-        .topic-nav-group-arrow,
-        .topic-nav-group-index,
-        .topic-nav-group-name {
+        color: var(--directory-ink);
+
+        .topic-nav-group-arrow {
             color: var(--jpz-color-primary);
         }
     }
 }
 
-// 展开指示箭头 (收起朝右, 展开旋转 90° 朝下)
 .topic-nav-group-arrow {
-    align-self: center;
-    flex-shrink: 0;
-    margin-right: 1px;
-    font-size: 12px;
-    color: var(--jpz-color-secondary);
-    fill: currentColor;
-    transition: transform 0.2s ease;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    align-self: flex-start;
+    margin-top: 5px;
+    transition: transform 0.15s ease;
 
     &.is-expanded {
         transform: rotate(90deg);
@@ -148,43 +136,58 @@ const isOnCurrentChain = computed(() => currentChainIds?.has(category.id) ?? fal
 }
 
 .topic-nav-group-index {
-    color: var(--jpz-color-secondary);
-    font-weight: 400;
+    flex: none;
+}
+
+.topic-nav-group-name,
+.topic-nav-label {
+    @include directory.label;
 }
 
 .topic-nav-posts {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: 4px;
+    padding-left: calc(var(--level) * 12px);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
 }
 
 .topic-nav-post {
-    display: block;
-    padding: 3px 6px;
-    border-left: 3px solid transparent;
-    border-radius: 3px;
-    font-size: 13px;
-    line-height: 1.6;
-    color: var(--jpz-text-color-regular);
+    @include directory.row;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    column-gap: 10px;
     text-decoration: none;
-    word-break: break-word;
-    transition:
-        background-color 0.2s ease,
-        color 0.2s ease;
 
-    &:hover {
-        color: var(--jpz-color-primary);
-        background-color: var(--jpz-bg-color-page);
+    // 序号列共享宽度, 三位数和多行标题的首字不跳动.
+    &::before {
+        content: attr(data-number);
+        color: var(--directory-text);
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        text-align: right;
     }
 
-    // 当前文章: 主题色 + 左侧竖条 + 浅底 (非链接条目, 无指针光标)
+    &:not(.is-current) {
+        @include directory.interactive;
+    }
+
     &.is-current {
-        color: var(--jpz-color-primary);
-        border-left-color: var(--jpz-color-primary);
-        background-color: var(--jpz-bg-color-page);
-        font-weight: 600;
-        cursor: default;
+        @include directory.selected;
+        position: relative;
+
+        &::before {
+            color: inherit;
+        }
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 7px auto 7px 0;
+            width: 3px;
+            border-radius: 3px;
+            background-color: var(--jpz-color-primary);
+        }
     }
 }
 </style>

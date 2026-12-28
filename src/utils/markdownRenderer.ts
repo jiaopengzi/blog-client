@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : Markdown 同构渲染管线(阶段 4 重写, 双端同一实现; bugfix 260916-01 修正 node-html-parser 9.x classList API 误用)
+ * Description : Markdown 同构渲染管线, 目录与正文共用标题锚点, 支持带链接, 图片和空白的标题
  */
 
 /**
@@ -62,10 +62,12 @@ const getCustomElementHeadingAttributeNameRegex = (): RegExp => {
 
 const createRegexCache = (): RegexCache => {
     const h1TagRegex = /<h1.*?>.*?<\/h1>/
-    const hTagRegex = /<h\d.*?>.*?<\/h\d>/g
+    // 图片渲染为 figure 时包含换行, 目录和正文都需要保留该标题的位置.
+    const hTagRegex = /<h([1-6])\b[^>]*>[\s\S]*?<\/h\1>/g
     const hTagStartRegex = /<h(\d)/
     const hTagLevelRegex = /<h(\d).*?>/
-    const hTagAnchorRegex = /id="(.*)"/
+    // 仅识别标题起始标签自身的 id, 不取子节点的 id, 也不把后续属性或链接拼进锚点.
+    const hTagAnchorRegex = /^<h[1-6]\b[^>]*?\sid="([^"]*)"/
     const htmlTagRegex = /<.*?>/g
     const markdownHeadingRegex = /^\s{0,3}(#{1,6})\s+(.*)(?:\n+|$)/gm
     const nonAlphaNumericRegex = /[^a-zA-Z0-9\u4e00-\u9fa5]/g
@@ -125,16 +127,26 @@ export const anchorGeneratorWithIndex = (text: string | undefined, index: number
     return "idx" + index.toString() + "-" + anchorGenerator(text)
 }
 
+/**
+ * generateAllHeadingAnchor 为缺少锚点的标题补齐 id, 保留已有正文链接.
+ * @param html - 清洗后的正文 HTML.
+ * @returns 含标题锚点的 HTML, 无标题时原样返回.
+ */
 export function generateAllHeadingAnchor(html: string): string {
     const { hTagRegex, hTagStartRegex, htmlTagRegex, hTagAnchorRegex } = regexCache
     let headingIndex = 0
+    let extraIndex = 0
     return html.replace(hTagRegex, (match) => {
         const existingAnchor = match.match(hTagAnchorRegex)
-        if (existingAnchor) {
+        if (existingAnchor?.[1]) {
             return match
         }
+        // 旧版跳过多行标题和包含任意 id 属性的标题. 单独编号, 避免已发布的后续章节链接整体错位.
+        const isExtra = /[\r\n\u2028\u2029]|id="/.test(match)
+        const index = isExtra ? extraIndex++ : headingIndex++
         const text = match.replace(htmlTagRegex, "")
-        const anchor = anchorGeneratorWithIndex(text, headingIndex++)
+        const anchor = isExtra ? `idx-extra-${index}` : anchorGeneratorWithIndex(text, index) || `idx${index}`
+        if (existingAnchor) return match.replace(/\sid=""/, ` id="${anchor}"`)
         const anchorAndHref = 'id="' + anchor + '"'
         return match.replace(hTagStartRegex, "<h$1 " + anchorAndHref)
     })

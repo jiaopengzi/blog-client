@@ -3,11 +3,30 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2025 by jiaopengzi, All Rights Reserved.
- * Description : 滚动跳转
+ * Description : 滚动跳转与列表内当前项定位
  */
 
 // 可滚动的元素类型, 可以是 HTMLElement 或 Window 对象
 type ScrollableElement = HTMLElement | Window | null
+
+/**
+ * 仅在列表内露出目标项, 避免 scrollIntoView 连带滚动后台写作页的 main.el-main (260925-04).
+ * @param list - 目录的滚动容器, 隐藏或尚未挂载时跳过.
+ * @param selector - 容器内当前项的 CSS 选择器.
+ * @returns 无返回值. 目标比可视区更高时优先展示开头, 其余情况只补滚被裁切的部分.
+ */
+export function revealListItem(list: HTMLElement | null, selector: string): void {
+    if (!list || !list.clientHeight || list.scrollHeight <= list.clientHeight) return
+    const target = list.querySelector<HTMLElement>(selector)
+    if (!target) return
+    const bounds = list.getBoundingClientRect()
+    const rect = target.getBoundingClientRect()
+    if (rect.top < bounds.top || rect.height > list.clientHeight) {
+        list.scrollTop += rect.top - bounds.top
+    } else if (rect.bottom > bounds.bottom) {
+        list.scrollTop += rect.bottom - bounds.bottom
+    }
+}
 
 // 判断元素是否可滚动
 function isScrollable(element: ScrollableElement): boolean {

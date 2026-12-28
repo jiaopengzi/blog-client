@@ -3,7 +3,7 @@
  * Author      : jiaopengzi
  * Blog        : https://jiaopengzi.com
  * Copyright   : Copyright (c) 2026 by jiaopengzi, All Rights Reserved.
- * Description : 专题导航组件测试 (树渲染/排序/手风琴/文章切换/校准流及滚动定位)
+ * Description : 专题导航组件测试 (完整标题, 去重计数, 分组链, 排序, 文章切换, 校准流及滚动定位)
  */
 
 import { flushPromises, mount } from "@vue/test-utils"
@@ -120,9 +120,6 @@ const mockNav: TopicNavData = {
     current_post_id: "990001",
 }
 
-// j-icon 为全局注册组件 (plugins/directives.ts), 单测以桩替代
-const JIconStub = defineComponent({ name: "JIcon", props: { name: String, customClass: String }, render: () => null })
-
 // NuxtLink 为 Nuxt 内建组件, 以渲染 a 标签的桩替代并暴露 to/prefetch 供断言
 const NuxtLinkStub = defineComponent({
     name: "NuxtLink",
@@ -142,10 +139,9 @@ const Host = defineComponent({
 const mountTopicNav = () =>
     mount(Host, {
         global: {
-            components: { "j-icon": JIconStub },
             // NuxtLink 经 nuxt auto-import 显式 import 进 SFC (global.components 注册拦不住),
-            // 须走 VTU stubs (vnode 拦截层, 对显式 import 同样生效); el-tooltip/el-icon 不 stub 用真实组件
-            stubs: { NuxtLink: NuxtLinkStub, RouterLink: NuxtLinkStub, "el-tooltip": false, "el-icon": false },
+            // 须走 VTU stubs (vnode 拦截层, 对显式 import 同样生效), el-tooltip 用真实组件.
+            stubs: { NuxtLink: NuxtLinkStub, RouterLink: NuxtLinkStub, "el-tooltip": false },
         },
     })
 
@@ -196,6 +192,71 @@ describe("PostTopicNav 组件", () => {
         await flushPromises()
         expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" })
         expect(scrollIntoView.mock.contexts).toContain(wrapper.find(".topic-nav-post.is-current").element)
+    })
+
+    it("多级专题保留完整标题和当前链, 空白标题有可读名称, 篇数按整棵树的文章 ID 去重", async () => {
+        const topicName = "从安装到上线的博客部署实战".repeat(5)
+        const groupName = "服务器环境与应用程序配置".repeat(5)
+        const url = "https://example.com/docs/" + "longpath".repeat(16)
+        // 文章 101 同时属于根和子节, 104 与它同名但 ID 不同. 计数应独立于标题及当前展开状态.
+        const sharedPost = { id: "101", post_title: "序" }
+        state.navData = {
+            current_post_id: "103",
+            root_category: {
+                id: "10",
+                name: topicName,
+                slug: "deploy",
+                order: 1,
+                is_topic: true,
+                posts: [sharedPost],
+                children: [
+                    {
+                        id: "11",
+                        name: groupName,
+                        slug: "config",
+                        order: 1,
+                        is_topic: false,
+                        posts: [{ id: "102", post_title: url }],
+                        children: [
+                            {
+                                id: "12",
+                                name: "初始化",
+                                slug: "setup",
+                                order: 1,
+                                is_topic: false,
+                                posts: [{ ...sharedPost }, { id: "103", post_title: " \t " }, { id: "104", post_title: "序" }],
+                                children: null,
+                            },
+                        ],
+                    },
+                ],
+            },
+        }
+        state.route!.params.id = state.navData.current_post_id
+        const wrapper = mountTopicNav()
+        await flushPromises()
+
+        expect(wrapper.get(".topic-nav-title").text()).toBe(topicName)
+        expect(wrapper.findAll(".topic-nav-group-name").map((item) => item.text())).toEqual([groupName, "初始化"])
+        for (const name of [groupName, "初始化"]) {
+            const group = findGroupHead(wrapper, name)!
+            expect(group.attributes("aria-expanded")).toBe("true")
+            expect(group.classes()).toContain("is-active")
+        }
+        expect(getPostTitles(wrapper)).toEqual(["序", url, "序", "未命名文章", "序"])
+        expect(wrapper.get('.topic-nav-post[aria-current="page"]').text()).toBe("未命名文章")
+        expect(wrapper.get(".topic-nav-count").text()).toBe("4 篇")
+
+        // 当前文章和普通链接分别渲染, 切文后两条路径都应保留完整可读文本.
+        state.route!.params.id = "102"
+        await flushPromises()
+        expect(wrapper.get('.topic-nav-post[aria-current="page"]').text()).toBe(url)
+        await findGroupHead(wrapper, "初始化")!.trigger("click")
+        expect(wrapper.get('.topic-nav-post[data-to="/p/103"]').text()).toBe("未命名文章")
+
+        await findGroupHead(wrapper, groupName)!.trigger("click")
+        expect(getPostTitles(wrapper)).toEqual(["序"])
+        expect(wrapper.get(".topic-nav-count").text()).toBe("4 篇")
     })
 
     it("手风琴默认链: 当前文章所在分组链展开, 其余折叠 (aria-expanded)", async () => {
